@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 
 from app.core.config import Settings
@@ -33,6 +34,9 @@ class ExperimentService:
         self._registry = driver_registry
         self._dao = experiment_dao
         self._frontend = settings.frontend_ssh_name
+        # Serializes iptables and Linux distribution accesses across
+        # concurrent start/stop requests (synchronized(this) in Java)
+        self._shared_files_lock = threading.Lock()
 
     def start_experiment(
         self,
@@ -62,9 +66,11 @@ class ExperimentService:
                             fa.firmwarename
                         ]
 
-            # Serialized access for iptables and linux distribution
-            self._linux_distribution_manager.setup(exp_id, exp_site.owner, resources)
-            self._firewall_manager.setup(exp_id, exp_site.owner, resources)
+            with self._shared_files_lock:
+                self._linux_distribution_manager.setup(
+                    exp_id, exp_site.owner, resources
+                )
+                self._firewall_manager.setup(exp_id, exp_site.owner, resources)
 
             cmd_result = self._experiment_manager.start_experiment(
                 resources, exp_id, exp_site, exp_files
@@ -96,9 +102,12 @@ class ExperimentService:
                 resources, exp_id, exp_site
             )
 
-            self._firewall_manager.teardown(exp_id, exp_site.owner, resources)
-            time.sleep(5)
-            self._linux_distribution_manager.teardown(exp_id, exp_site.owner, resources)
+            with self._shared_files_lock:
+                self._firewall_manager.teardown(exp_id, exp_site.owner, resources)
+                time.sleep(5)
+                self._linux_distribution_manager.teardown(
+                    exp_id, exp_site.owner, resources
+                )
 
             return cmd_result
         except Exception:
