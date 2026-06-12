@@ -39,6 +39,12 @@ def _m3(monkeypatch, addr):
     return M3Driver(addr)
 
 
+def _mock_session(manager):
+    """All commands of one operation run on a single SSH session."""
+    manager._ssh = MagicMock()
+    return manager._ssh.session.return_value.__enter__.return_value
+
+
 # ---------------------------------------------------------------------------
 # _collect — driver filtering
 # ---------------------------------------------------------------------------
@@ -75,11 +81,11 @@ def test_collect_mixed_drivers(manager, monkeypatch):
 
 
 def test_exec_distributions_calls_ssh(manager):
-    manager._ssh = MagicMock()
+    session = _mock_session(manager)
     distributions = {"/path/script.py /path/dist.tar.gz": ["10.0.0.1", "10.0.0.2"]}
     manager._exec_distributions(42, "alice", distributions)
-    manager._ssh.exec_ssh.assert_called_once()
-    cmd = manager._ssh.exec_ssh.call_args[0][1]
+    session.exec.assert_called_once()
+    cmd = session.exec.call_args[0][0]
     assert "alice" in cmd
     assert "42_0" in cmd
     assert "10.0.0.1" in cmd
@@ -89,18 +95,20 @@ def test_exec_distributions_calls_ssh(manager):
 def test_exec_distributions_empty_does_nothing(manager):
     manager._ssh = MagicMock()
     manager._exec_distributions(42, "alice", {})
-    manager._ssh.exec_ssh.assert_not_called()
+    manager._ssh.session.assert_not_called()
 
 
 def test_exec_distributions_multiple_script_paths(manager):
-    manager._ssh = MagicMock()
+    session = _mock_session(manager)
     distributions = {
         "script_a dist_a": ["10.0.0.1"],
         "script_b dist_b": ["10.0.0.2"],
     }
     manager._exec_distributions(1, "bob", distributions)
-    assert manager._ssh.exec_ssh.call_count == 2
-    cmds = [c[0][1] for c in manager._ssh.exec_ssh.call_args_list]
+    # one SSH connection for all distribution scripts
+    manager._ssh.session.assert_called_once()
+    assert session.exec.call_count == 2
+    cmds = [c[0][0] for c in session.exec.call_args_list]
     assert any("1_0" in cmd for cmd in cmds)
     assert any("1_1" in cmd for cmd in cmds)
 
@@ -111,20 +119,20 @@ def test_exec_distributions_multiple_script_paths(manager):
 
 
 def test_setup_calls_exec_distributions(manager, monkeypatch):
-    manager._ssh = MagicMock()
+    session = _mock_session(manager)
     a8 = _a8(monkeypatch, "a8-1.grenoble.iot-lab.info", "10.0.0.1")
     manager.setup(42, "alice", [a8])
-    manager._ssh.exec_ssh.assert_called_once()
-    cmd = manager._ssh.exec_ssh.call_args[0][1]
+    session.exec.assert_called_once()
+    cmd = session.exec.call_args[0][0]
     assert "start.py" in cmd
 
 
 def test_teardown_calls_exec_distributions(manager, monkeypatch):
-    manager._ssh = MagicMock()
+    session = _mock_session(manager)
     a8 = _a8(monkeypatch, "a8-1.grenoble.iot-lab.info", "10.0.0.1")
     manager.teardown(42, "alice", [a8])
-    manager._ssh.exec_ssh.assert_called_once()
-    cmd = manager._ssh.exec_ssh.call_args[0][1]
+    session.exec.assert_called_once()
+    cmd = session.exec.call_args[0][0]
     assert "stop.py" in cmd
 
 
@@ -132,4 +140,4 @@ def test_setup_no_a8_no_ssh(manager, monkeypatch):
     manager._ssh = MagicMock()
     m3 = _m3(monkeypatch, "m3-1.grenoble.iot-lab.info")
     manager.setup(42, "alice", [m3])
-    manager._ssh.exec_ssh.assert_not_called()
+    manager._ssh.session.assert_not_called()

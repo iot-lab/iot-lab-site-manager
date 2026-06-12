@@ -35,6 +35,12 @@ def _resource(ip, ports):
     return r
 
 
+def _mock_session(manager):
+    """All commands of one operation run on a single SSH session."""
+    manager._ssh = MagicMock()
+    return manager._ssh.session.return_value.__enter__.return_value
+
+
 # ---------------------------------------------------------------------------
 # _create_iptables_script
 # ---------------------------------------------------------------------------
@@ -103,18 +109,20 @@ def test_create_iptables_script_multiple_resources(manager):
 
 
 def test_setup_calls_ssh(manager):
-    manager._ssh = MagicMock()
+    session = _mock_session(manager)
     resources = [_resource("10.0.0.1", [20000])]
     manager.setup(42, "alice", resources)
-    manager._ssh.exec_sftp.assert_called_once()
-    assert manager._ssh.exec_ssh.call_count == 2
-    calls = manager._ssh.exec_ssh.call_args_list
-    assert any("/tmp/42" in str(c) for c in calls)
-    assert any("/bin/rm" in str(c) for c in calls)
+    # one SSH connection for the upload and both commands
+    manager._ssh.session.assert_called_once()
+    session.sftp.assert_called_once()
+    assert session.exec.call_count == 2
+    cmds = [c[0][0] for c in session.exec.call_args_list]
+    assert any("/tmp/42" in cmd for cmd in cmds)
+    assert any("/bin/rm" in cmd for cmd in cmds)
 
 
 def test_teardown_calls_ssh(manager):
-    manager._ssh = MagicMock()
+    session = _mock_session(manager)
     captured = {}
 
     real_create = manager._create_iptables_script
@@ -128,7 +136,7 @@ def test_teardown_calls_ssh(manager):
     manager._create_iptables_script = _capture
     resources = [_resource("10.0.0.1", [20000])]
     manager.teardown(42, "alice", resources)
-    manager._ssh.exec_sftp.assert_called_once()
+    session.sftp.assert_called_once()
     assert "-D OUTPUT" in captured["content"]
 
 
@@ -152,9 +160,9 @@ def test_setup_cleans_up_tmp_file(manager):
 
 
 def test_setup_cleans_up_even_on_ssh_failure(manager):
-    """Temp file is deleted even when exec_sftp raises."""
-    manager._ssh = MagicMock()
-    manager._ssh.exec_sftp.side_effect = RuntimeError("sftp failed")
+    """Temp file is deleted even when the sftp upload raises."""
+    session = _mock_session(manager)
+    session.sftp.side_effect = RuntimeError("sftp failed")
     tmp_paths = []
     real_create = manager._create_iptables_script
 

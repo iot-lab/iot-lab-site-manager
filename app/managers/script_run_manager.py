@@ -21,15 +21,9 @@ class ScriptRunManager:
         self._run_script = settings.script_tools_path + "run_script"
         self._ssh = SshClient("root", settings.ssh_private_key_path, settings.ssh_port)
 
-    def _create_dirs(self) -> None:
-        self._ssh.exec_ssh(
-            self._host_ssh,
-            f"mkdir -p {self._script_user_path} {self._script_conf_path}",
-        )
-        self._ssh.exec_ssh(
-            self._host_ssh,
-            f"chown -R senslabeh {self._script_run_path}",
-        )
+    def _create_dirs(self, session) -> None:
+        session.exec(f"mkdir -p {self._script_user_path} {self._script_conf_path}")
+        session.exec(f"chown -R senslabeh {self._script_run_path}")
 
     def _write_conf_file(
         self,
@@ -75,77 +69,71 @@ class ScriptRunManager:
         """
         if "script" not in script_files:
             return
-        self._create_dirs()
-        self.teardown(exp_id)
+        with self._ssh.session(self._host_ssh) as session:
+            self._create_dirs(session)
+            # cleanup if we have already run a script
+            self._teardown(session, exp_id)
 
-        script_name, script_data = script_files["script"]
-        script_local = self._save_tmp(script_data)
-        try:
-            script_config_name = ""
-            if "scriptconfig" in script_files:
-                cfg_name, cfg_data = script_files["scriptconfig"]
-                script_config_name = cfg_name
-                cfg_local = self._save_tmp(cfg_data)
+            script_name, script_data = script_files["script"]
+            script_local = self._save_tmp(script_data)
+            try:
+                script_config_name = ""
+                if "scriptconfig" in script_files:
+                    cfg_name, cfg_data = script_files["scriptconfig"]
+                    script_config_name = cfg_name
+                    cfg_local = self._save_tmp(cfg_data)
+                    try:
+                        session.sftp(
+                            self._script_user_path,
+                            cfg_local,
+                            f"{exp_id}-config",
+                            0o400,
+                        )
+                        cfg_remote = f"{self._script_user_path}{exp_id}-config"
+                        session.exec(f"chown {user_login}:senslab {cfg_remote}")
+                    finally:
+                        os.unlink(cfg_local)
+
+                conf_local = self._write_conf_file(
+                    exp_id, user_login, script_name, script_config_name
+                )
                 try:
-                    self._ssh.exec_sftp(
-                        self._host_ssh,
-                        self._script_user_path,
-                        cfg_local,
-                        f"{exp_id}-config",
+                    session.sftp(
+                        self._script_conf_path,
+                        conf_local,
+                        str(exp_id),
                         0o400,
                     )
-                    cfg_remote = f"{self._script_user_path}{exp_id}-config"
-                    self._ssh.exec_ssh(
-                        self._host_ssh,
-                        f"chown {user_login}:senslab {cfg_remote}",
+                    session.exec(
+                        f"chown {user_login}:senslab {self._script_conf_path}{exp_id}"
                     )
                 finally:
-                    os.unlink(cfg_local)
+                    os.unlink(conf_local)
 
-            conf_local = self._write_conf_file(
-                exp_id, user_login, script_name, script_config_name
-            )
-            try:
-                self._ssh.exec_sftp(
-                    self._host_ssh,
-                    self._script_conf_path,
-                    conf_local,
+                session.sftp(
+                    self._script_user_path,
+                    script_local,
                     str(exp_id),
-                    0o400,
+                    0o500,
                 )
-                self._ssh.exec_ssh(
-                    self._host_ssh,
-                    f"chown {user_login}:senslab {self._script_conf_path}{exp_id}",
+                session.exec(
+                    f"chown {user_login}:senslab {self._script_user_path}{exp_id}"
+                )
+                session.exec(
+                    f"{self._run_script} start {exp_id} "
+                    f"{self._script_conf_path}{exp_id}"
                 )
             finally:
-                os.unlink(conf_local)
+                os.unlink(script_local)
 
-            self._ssh.exec_sftp(
-                self._host_ssh,
-                self._script_user_path,
-                script_local,
-                str(exp_id),
-                0o500,
-            )
-            self._ssh.exec_ssh(
-                self._host_ssh,
-                f"chown {user_login}:senslab {self._script_user_path}{exp_id}",
-            )
-            self._ssh.exec_ssh(
-                self._host_ssh,
-                f"{self._run_script} start {exp_id} {self._script_conf_path}{exp_id}",
-            )
-        finally:
-            os.unlink(script_local)
+    def _teardown(self, session, exp_id: int) -> None:
+        session.exec(f"{self._run_script} stop {exp_id}")
+        session.exec(f"/bin/rm -f {self._script_user_path}{exp_id}")
+        session.exec(f"/bin/rm -f {self._script_conf_path}{exp_id}")
 
     def teardown(self, exp_id: int) -> None:
-        self._ssh.exec_ssh(self._host_ssh, f"{self._run_script} stop {exp_id}")
-        self._ssh.exec_ssh(
-            self._host_ssh, f"/bin/rm -f {self._script_user_path}{exp_id}"
-        )
-        self._ssh.exec_ssh(
-            self._host_ssh, f"/bin/rm -f {self._script_conf_path}{exp_id}"
-        )
+        with self._ssh.session(self._host_ssh) as session:
+            self._teardown(session, exp_id)
 
     def get_status(self, exp_id: int) -> str:
         return self._ssh.exec_ssh(self._host_ssh, f"{self._run_script} status {exp_id}")

@@ -124,6 +124,18 @@ def test_ssh_exec_logs_on_nonzero(ssh, caplog):
     assert any("SSH error" in r.message for r in caplog.records)
 
 
+def test_ssh_session_reuses_one_connection(ssh):
+    """Several commands in one session must share a single SSH connection."""
+    with patch("app.clients.ssh_client.paramiko") as mock_para:
+        client_inst = _mock_ssh_connect(mock_para, stdout_lines=["ok"])
+        with ssh.session("myhost") as session:
+            session.exec("cmd1")
+            session.exec("cmd2")
+    client_inst.connect.assert_called_once()
+    assert client_inst.exec_command.call_count == 2
+    client_inst.close.assert_called_once()
+
+
 def test_ssh_exec_sftp(ssh):
     import os
     import tempfile

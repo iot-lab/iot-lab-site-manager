@@ -60,9 +60,10 @@ class FirewallManager:
         )
         remote_name = str(exp_id)
         try:
-            self._ssh.exec_sftp(self._host_ssh, "/tmp", script_path, remote_name, 0o755)
-            self._ssh.exec_ssh(self._host_ssh, f"/tmp/{exp_id}")
-            self._ssh.exec_ssh(self._host_ssh, f"/bin/rm /tmp/{exp_id}")
+            with self._ssh.session(self._host_ssh) as session:
+                session.sftp("/tmp", script_path, remote_name, 0o755)
+                session.exec(f"/tmp/{exp_id}")
+                session.exec(f"/bin/rm /tmp/{exp_id}")
         finally:
             os.unlink(script_path)
 

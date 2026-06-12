@@ -22,11 +22,14 @@ class LinuxDistributionManager:
         user_login: str,
         distributions: dict[str, list[str]],
     ) -> None:
-        for idx, (script_path, ip_list) in enumerate(distributions.items()):
-            dest_dir = f"{exp_id}_{idx}"
-            ip_args = " ".join(ip_list)
-            cmd = f"{script_path} {user_login} {dest_dir} {ip_args}"
-            self._ssh.exec_ssh(self._host_nfs, cmd)
+        if not distributions:
+            return
+        with self._ssh.session(self._host_nfs) as session:
+            for idx, (script_path, ip_list) in enumerate(distributions.items()):
+                dest_dir = f"{exp_id}_{idx}"
+                ip_args = " ".join(ip_list)
+                cmd = f"{script_path} {user_login} {dest_dir} {ip_args}"
+                session.exec(cmd)
 
     def _collect(
         self, resources: list[ResourceDriver], action: str

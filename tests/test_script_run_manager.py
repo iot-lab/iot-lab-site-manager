@@ -35,6 +35,12 @@ def manager(settings):
 HOST = "frontend.grenoble.iot-lab.info"
 
 
+def _mock_session(manager):
+    """All commands of one operation run on a single SSH session."""
+    manager._ssh = MagicMock()
+    return manager._ssh.session.return_value.__enter__.return_value
+
+
 # ---------------------------------------------------------------------------
 # _write_conf_file
 # ---------------------------------------------------------------------------
@@ -100,34 +106,38 @@ def test_save_tmp_writes_bytes(manager):
 
 
 def test_setup_script_only(manager):
+    session = _mock_session(manager)
     script_files = {"script": ("run.sh", b"#!/bin/sh\necho hi")}
     manager.setup(42, "alice", script_files)
 
+    # one SSH connection for the whole setup
+    manager._ssh.session.assert_called_once()
     # sftp calls: script conf file + script itself = 2
-    assert manager._ssh.exec_sftp.call_count == 2
-    # ssh calls: create_dirs (×2) + teardown + chown conf + chown script + run = 6
-    assert manager._ssh.exec_ssh.call_count >= 4
+    assert session.sftp.call_count == 2
+    # commands: create_dirs (x2) + teardown (x3) + chown conf + chown script + run
+    assert session.exec.call_count == 8
 
     # check the run_script start command is issued
-    cmds = [c[0][1] for c in manager._ssh.exec_ssh.call_args_list]
+    cmds = [c[0][0] for c in session.exec.call_args_list]
     assert any("start" in cmd and "42" in cmd for cmd in cmds)
 
 
 def test_create_dirs_chowns_script_run_path(manager):
     """The recursive chown must target the script run root directory,
     not a string with trailing characters stripped."""
-    manager._create_dirs()
-    cmds = [c[0][1] for c in manager._ssh.exec_ssh.call_args_list]
+    session = MagicMock()
+    manager._create_dirs(session)
+    cmds = [c[0][0] for c in session.exec.call_args_list]
     assert "chown -R senslabeh /var/run/scripts/" in cmds
 
 
 def test_setup_no_script_key_does_nothing(manager):
     manager.setup(42, "alice", {})
-    manager._ssh.exec_ssh.assert_not_called()
-    manager._ssh.exec_sftp.assert_not_called()
+    manager._ssh.session.assert_not_called()
 
 
 def test_setup_with_script_config(manager):
+    session = _mock_session(manager)
     script_files = {
         "script": ("run.sh", b"#!/bin/sh"),
         "scriptconfig": ("run.cfg", b"KEY=val"),
@@ -135,8 +145,8 @@ def test_setup_with_script_config(manager):
     manager.setup(42, "alice", script_files)
 
     # sftp calls: config + conf file + script = 3
-    assert manager._ssh.exec_sftp.call_count == 3
-    sftp_remote_names = [c[0][3] for c in manager._ssh.exec_sftp.call_args_list]
+    assert session.sftp.call_count == 3
+    sftp_remote_names = [c[0][2] for c in session.sftp.call_args_list]
     assert "42-config" in sftp_remote_names
 
 
@@ -152,6 +162,7 @@ def test_setup_cleans_up_tmp_files_on_success(manager):
         return p
 
     manager._save_tmp = _recording_save
+    _mock_session(manager)
     script_files = {
         "script": ("run.sh", b"#!/bin/sh"),
         "scriptconfig": ("run.cfg", b"cfg"),
@@ -172,8 +183,9 @@ def test_setup_cleans_up_script_on_exception(manager):
         return p
 
     manager._save_tmp = _recording_save
+    session = _mock_session(manager)
     # conf sftp succeeds, script sftp raises
-    manager._ssh.exec_sftp.side_effect = [None, RuntimeError("sftp fail")]
+    session.sftp.side_effect = [None, RuntimeError("sftp fail")]
     script_files = {"script": ("run.sh", b"#!/bin/sh")}
     with pytest.raises(RuntimeError):
         manager.setup(42, "alice", script_files)
@@ -187,8 +199,9 @@ def test_setup_cleans_up_script_on_exception(manager):
 
 
 def test_teardown_issues_stop_and_rm(manager):
+    session = _mock_session(manager)
     manager.teardown(42)
-    cmds = [c[0][1] for c in manager._ssh.exec_ssh.call_args_list]
+    cmds = [c[0][0] for c in session.exec.call_args_list]
     assert any("stop" in cmd and "42" in cmd for cmd in cmds)
     assert any("/bin/rm" in cmd for cmd in cmds)
     # both script and conf paths removed

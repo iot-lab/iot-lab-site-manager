@@ -1,8 +1,44 @@
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import paramiko
 
 logger = logging.getLogger(__name__)
+
+
+class SshSession:
+    """An open SSH connection on which several commands or uploads run."""
+
+    def __init__(self, client: paramiko.SSHClient) -> None:
+        self._client = client
+
+    def exec(self, cmd: str) -> str:
+        """Execute a command, return combined stdout+stderr as string."""
+        _, stdout, stderr = self._client.exec_command(cmd)
+        out_lines = [f"input: {ln.rstrip()}" for ln in stdout.readlines()]
+        err_lines = [f"err: {ln.rstrip()}" for ln in stderr.readlines()]
+        result = err_lines + out_lines
+        exit_status = stdout.channel.recv_exit_status()
+        if exit_status != 0:
+            logger.info("SSH error (%s): %s", cmd, result)
+        return str(result)
+
+    def sftp(
+        self,
+        remote_dir: str,
+        local_path: str,
+        remote_name: str,
+        mode: int = 0o644,
+    ) -> None:
+        """Upload a local file to remote_dir/remote_name with given chmod mode."""
+        sftp = self._client.open_sftp()
+        try:
+            sftp.chdir(remote_dir)
+            sftp.put(local_path, remote_name)
+            sftp.chmod(remote_name, mode)
+        finally:
+            sftp.close()
 
 
 class SshClient:
@@ -24,20 +60,19 @@ class SshClient:
         )
         return client
 
-    def exec_ssh(self, host: str, cmd: str) -> str:
-        """Execute a command via SSH, return combined stdout+stderr as string."""
+    @contextmanager
+    def session(self, host: str) -> Iterator[SshSession]:
+        """Open one connection for several commands or uploads."""
         client = self._connect(host)
         try:
-            _, stdout, stderr = client.exec_command(cmd)
-            out_lines = [f"input: {ln.rstrip()}" for ln in stdout.readlines()]
-            err_lines = [f"err: {ln.rstrip()}" for ln in stderr.readlines()]
-            result = err_lines + out_lines
-            exit_status = stdout.channel.recv_exit_status()
-            if exit_status != 0:
-                logger.info("SSH error (%s): %s", cmd, result)
-            return str(result)
+            yield SshSession(client)
         finally:
             client.close()
+
+    def exec_ssh(self, host: str, cmd: str) -> str:
+        """Execute a single command via SSH."""
+        with self.session(host) as session:
+            return session.exec(cmd)
 
     def exec_sftp(
         self,
@@ -47,13 +82,6 @@ class SshClient:
         remote_name: str,
         mode: int = 0o644,
     ) -> None:
-        """Upload a local file to remote_dir/remote_name with given chmod mode."""
-        client = self._connect(host)
-        try:
-            sftp = client.open_sftp()
-            sftp.chdir(remote_dir)
-            sftp.put(local_path, remote_name)
-            sftp.chmod(remote_name, mode)
-            sftp.close()
-        finally:
-            client.close()
+        """Upload a single file to remote_dir/remote_name."""
+        with self.session(host) as session:
+            session.sftp(remote_dir, local_path, remote_name, mode)
