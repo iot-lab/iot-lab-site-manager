@@ -2,6 +2,7 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from starlette.concurrency import run_in_threadpool
 
 from app.core.deps import get_experiment_service
 from app.services.experiment_service import ExperimentService
@@ -42,7 +43,9 @@ async def _start_experiment(
         )
 
     logger.info("Start experiment %d", exp_id)
-    result = service.start_experiment(exp_id, exp_site_data, firmware_files)
+    result = await run_in_threadpool(
+        service.start_experiment, exp_id, exp_site_data, firmware_files
+    )
     logger.info("Start experiment %d results: %s", exp_id, result.to_dict())
     return _cmd_response(result)
 
@@ -57,8 +60,12 @@ async def _run_experiment_script(
         )
 
     logger.info("Run script (%d, %s)", exp_id, user_login)
-    result = service.run_experiment_script(
-        exp_id, user_login, site_assoc_data, script_files
+    result = await run_in_threadpool(
+        service.run_experiment_script,
+        exp_id,
+        user_login,
+        site_assoc_data,
+        script_files,
     )
     logger.info("Run script results: %s", result.to_dict())
     return _cmd_response(result)
@@ -106,7 +113,7 @@ async def stop_experiment(
 ) -> dict:
     logger.info("Stop experiment %d", exp_id)
     try:
-        result = service.stop_experiment(exp_id)
+        result = await run_in_threadpool(service.stop_experiment, exp_id)
     except Exception as exc:
         raise HTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
@@ -122,7 +129,7 @@ async def kill_experiment_script(
     service: Annotated[ExperimentService, Depends(get_experiment_service)],
 ) -> dict:
     logger.info("Kill script experiment %d", exp_id)
-    result = service.kill_experiment_script(exp_id)
+    result = await run_in_threadpool(service.kill_experiment_script, exp_id)
     logger.info("Kill script results: %s", result.to_dict())
     return _cmd_response(result)
 
@@ -134,6 +141,6 @@ async def get_experiment_script_status(
     service: Annotated[ExperimentService, Depends(get_experiment_service)],
 ) -> dict:
     logger.info("Get status script experiment %d", exp_id)
-    result = service.get_status_experiment_script(exp_id)
+    result = await run_in_threadpool(service.get_status_experiment_script, exp_id)
     logger.info("Get status script results: %s", result.to_dict())
     return _cmd_response(result)

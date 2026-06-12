@@ -2,6 +2,7 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import Settings, get_settings
 from app.core.deps import get_driver_registry, get_nodes_service
@@ -78,8 +79,13 @@ async def _update_open_nodes(request: Request, service: NodesService) -> dict:
         logger.info("Sending binary firmware format")
     else:
         logger.info("Sending non binary firmware format")
-    result = service.update_open_nodes(
-        node_addresses, firmware_data, firmware_name, binary, offset
+    result = await run_in_threadpool(
+        service.update_open_nodes,
+        node_addresses,
+        firmware_data,
+        firmware_name,
+        binary,
+        offset,
     )
     logger.info("Nodes update results: %s", result.to_dict())
     return _cmd_response(result)
@@ -95,7 +101,9 @@ async def _update_control_nodes(request: Request, service: NodesService) -> dict
             status.HTTP_400_BAD_REQUEST, detail="Missing node list JSON"
         )
 
-    result = service.update_control_nodes(node_addresses, firmware_data, firmware_name)
+    result = await run_in_threadpool(
+        service.update_control_nodes, node_addresses, firmware_data, firmware_name
+    )
     logger.info("Admin nodes update results: %s", result.to_dict())
     return _cmd_response(result)
 
@@ -110,7 +118,9 @@ async def _update_profile(request: Request, service: NodesService) -> dict:
         raise HTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
         ) from exc
-    result = service.update_profile_control_nodes(nodes, profile)
+    result = await run_in_threadpool(
+        service.update_profile_control_nodes, nodes, profile
+    )
     logger.info("Nodes profile update results: %s", result.to_dict())
     return _cmd_response(result)
 
@@ -140,7 +150,7 @@ async def _send_node_command(request: Request, service: NodesService) -> dict:
             status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Unknown nodes command"
         )
     logger.info("Nodes %s: %s", cmd, nodes)
-    result = getattr(service, method_name)(nodes)
+    result = await run_in_threadpool(getattr(service, method_name), nodes)
     logger.info("Nodes %s results: %s", cmd, result.to_dict())
     return _cmd_response(result)
 
@@ -174,7 +184,7 @@ async def update_nodes_properties(
     registry: Annotated[DriverRegistry, Depends(get_driver_registry)],
 ) -> dict:
     """Trigger a reload of driver instances from the OAR resource API."""
-    registry.load()
+    await run_in_threadpool(registry.load)
     site_fqdn = f"{settings.site}.{settings.dns_domain}"
     logger.info("Nodes properties update: %s", site_fqdn)
     return {0: {site_fqdn: ""}}
