@@ -10,10 +10,16 @@ logger = logging.getLogger(__name__)
 # 6-minute pool timeout matching OAR prologue/epilogue server constraint (8 min)
 _POOL_TIMEOUT = 360
 
+# The Java service used an unbounded cached thread pool: one thread per node
+# so a whole-site experiment fans out at once. The Python default (~32) would
+# process large sites in slow batches of 90 second gateway timeouts; threads
+# are created lazily so a high bound costs nothing on small sites.
+_MAX_WORKERS = 512
+
 
 class ExperimentManager:
     def __init__(self) -> None:
-        self._pool = ThreadPoolExecutor()
+        self._pool = ThreadPoolExecutor(max_workers=_MAX_WORKERS)
 
     def shutdown(self) -> None:
         self._pool.shutdown(wait=False)

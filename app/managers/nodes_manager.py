@@ -7,10 +7,14 @@ from app.schemas.result import CommandResult, CommandsResult
 
 logger = logging.getLogger(__name__)
 
+# One thread per node like the Java cached thread pool, so whole-site
+# commands fan out at once instead of running in batches of ~32
+_MAX_WORKERS = 512
+
 
 class NodesManager:
     def __init__(self) -> None:
-        self._pool = ThreadPoolExecutor()
+        self._pool = ThreadPoolExecutor(max_workers=_MAX_WORKERS)
 
     def shutdown(self) -> None:
         self._pool.shutdown(wait=False)
