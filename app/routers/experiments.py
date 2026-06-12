@@ -1,7 +1,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.core.deps import get_experiment_service
 from app.services.experiment_service import ExperimentService
@@ -14,27 +14,28 @@ def _cmd_response(cmd_result) -> dict:
     return cmd_result.to_dict()
 
 
-@router.post("/{exp_id}", summary="Start experiment")
-async def start_experiment(
-    exp_id: int,
-    files: Annotated[list[UploadFile], File()],
-    service: Annotated[ExperimentService, Depends(get_experiment_service)],
-) -> dict:
-    """Start an experiment.
+async def _parse_multipart(request: Request) -> tuple[bytes | None, dict[str, bytes]]:
+    """Split a legacy multipart upload into (JSON file, other files by name)."""
+    json_data: bytes | None = None
+    other_files: dict[str, bytes] = {}
 
-    Multipart upload: one JSON file (ExperimentSite) + optional firmware files.
-    """
-    exp_site_data: bytes | None = None
-    firmware_files: dict[str, bytes] = {}
-
-    for upload in files:
-        data = await upload.read()
-        filename = upload.filename or upload.name or ""
-        if filename.endswith(".json") or upload.content_type == "application/json":
-            exp_site_data = data
+    form = await request.form()
+    for _, value in form.multi_items():
+        if isinstance(value, str):
+            continue
+        data = await value.read()
+        filename = value.filename or ""
+        if filename.endswith(".json") or value.content_type == "application/json":
+            json_data = data
         else:
-            firmware_files[filename] = data
+            other_files[filename] = data
+    return json_data, other_files
 
+
+async def _start_experiment(
+    exp_id: int, request: Request, service: ExperimentService
+) -> dict:
+    exp_site_data, firmware_files = await _parse_multipart(request)
     if exp_site_data is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, detail="Missing experiment JSON file"
@@ -44,6 +45,58 @@ async def start_experiment(
     result = service.start_experiment(exp_id, exp_site_data, firmware_files)
     logger.info("Start experiment %d results: %s", exp_id, result.to_dict())
     return _cmd_response(result)
+
+
+async def _run_experiment_script(
+    exp_id: int, user_login: str, request: Request, service: ExperimentService
+) -> dict:
+    site_assoc_data, script_files = await _parse_multipart(request)
+    if site_assoc_data is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, detail="Missing site associations JSON"
+        )
+
+    logger.info("Run script (%d, %s)", exp_id, user_login)
+    result = service.run_experiment_script(
+        exp_id, user_login, site_assoc_data, script_files
+    )
+    logger.info("Run script results: %s", result.to_dict())
+    return _cmd_response(result)
+
+
+# The Java Restlet application attaches the same resource to all four paths
+# and dispatches POST on the presence of the "run" query parameter:
+# - POST /experiments/{id}[?run] and /experiments/{id}/{user}[?run]
+# - POST /experiments/{id}/script[/{user}] (always a script run here)
+@router.post("/{exp_id}/script", summary="Run experiment script")
+@router.post("/{exp_id}/script/{user_login}", summary="Run experiment script as user")
+async def post_experiment_script(
+    exp_id: int,
+    request: Request,
+    service: Annotated[ExperimentService, Depends(get_experiment_service)],
+    user_login: str = "",
+) -> dict:
+    return await _run_experiment_script(exp_id, user_login, request, service)
+
+
+@router.post("/{exp_id}", summary="Start experiment or run script (?run)")
+@router.post(
+    "/{exp_id}/{user_login}", summary="Start experiment or run script (?run) as user"
+)
+async def post_experiment(
+    exp_id: int,
+    request: Request,
+    service: Annotated[ExperimentService, Depends(get_experiment_service)],
+    user_login: str = "",
+) -> dict:
+    """Start an experiment, or run a script when the legacy ?run flag is set.
+
+    Multipart upload: one JSON file (ExperimentSite or SiteAssociations for
+    ?run) + optional firmware or script files.
+    """
+    if "run" in request.query_params:
+        return await _run_experiment_script(exp_id, user_login, request, service)
+    return await _start_experiment(exp_id, request, service)
 
 
 @router.delete("/{exp_id}", summary="Stop experiment")
@@ -59,38 +112,6 @@ async def stop_experiment(
             status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
         ) from exc
     logger.info("Stop experiment %d results: %s", exp_id, result.to_dict())
-    return _cmd_response(result)
-
-
-@router.post("/{exp_id}/script", summary="Run experiment script")
-@router.post("/{exp_id}/script/{user_login}", summary="Run experiment script as user")
-async def run_experiment_script(
-    exp_id: int,
-    files: Annotated[list[UploadFile], File()],
-    service: Annotated[ExperimentService, Depends(get_experiment_service)],
-    user_login: str = "",
-) -> dict:
-    site_assoc_data: bytes | None = None
-    script_files: dict[str, bytes] = {}
-
-    for upload in files:
-        data = await upload.read()
-        filename = upload.filename or upload.name or ""
-        if upload.content_type == "application/json" or filename.endswith(".json"):
-            site_assoc_data = data
-        else:
-            script_files[filename] = data
-
-    if site_assoc_data is None:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, detail="Missing site associations JSON"
-        )
-
-    logger.info("Run script (%d, %s)", exp_id, user_login)
-    result = service.run_experiment_script(
-        exp_id, user_login, site_assoc_data, script_files
-    )
-    logger.info("Run script results: %s", result.to_dict())
     return _cmd_response(result)
 
 

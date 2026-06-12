@@ -1,7 +1,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.core.config import Settings, get_settings
 from app.core.deps import get_driver_registry, get_nodes_service
@@ -12,80 +12,53 @@ from app.services.nodes_service import NodesService
 router = APIRouter(prefix="/nodes", tags=["nodes"])
 logger = logging.getLogger(__name__)
 
-_OPEN_NODE_CMDS = {
-    "start",
-    "stop",
-    "reset",
-    "debug-start",
-    "debug-stop",
-    "update-idle",
+# Open/control node commands accepted by the legacy Java API. The command is
+# the name of the first query string parameter (e.g. POST /nodes?start).
+_NODE_COMMANDS = {
+    "start": "start_open_nodes",
+    "stop": "stop_open_nodes",
+    "reset": "reset_open_nodes",
+    "debug-start": "debug_start_open_nodes",
+    "debug-stop": "debug_stop_open_nodes",
+    "update-idle": "flash_idle_open_nodes",
+    "cn-reset": "reset_control_nodes",
+    "profile-reset": "reset_profile_control_nodes",
 }
-_CONTROL_NODE_CMDS = {"cn-reset", "profile-reset"}
 
 
 def _cmd_response(cmd_result) -> dict:
     return cmd_result.to_dict()
 
 
-@router.post("", summary="Send node command")
-async def send_cmd_nodes(
-    nodes: list[str],
-    cmd: Annotated[str, Query()],
-    service: Annotated[NodesService, Depends(get_nodes_service)],
-) -> dict:
-    """Send a node command.
+async def _parse_nodes_and_firmware(
+    request: Request,
+) -> tuple[list[str], bytes, str]:
+    """Parse a legacy multipart upload: JSON node list + firmware binary."""
+    import json  # noqa: PLC0415
 
-    Accepted commands: start, stop, reset, debug-start, debug-stop,
-    update-idle, cn-reset, profile-reset.
-    """
-    logger.info("Nodes %s: %s", cmd, nodes)
-    if cmd == "start":
-        result = service.start_open_nodes(nodes)
-    elif cmd == "stop":
-        result = service.stop_open_nodes(nodes)
-    elif cmd == "reset":
-        result = service.reset_open_nodes(nodes)
-    elif cmd == "debug-start":
-        result = service.debug_start_open_nodes(nodes)
-    elif cmd == "debug-stop":
-        result = service.debug_stop_open_nodes(nodes)
-    elif cmd == "update-idle":
-        result = service.flash_idle_open_nodes(nodes)
-    elif cmd == "cn-reset":
-        result = service.reset_control_nodes(nodes)
-    elif cmd == "profile-reset":
-        result = service.reset_profile_control_nodes(nodes)
-    else:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, detail=f"Unknown command: {cmd}"
-        )
-    logger.info("Nodes %s results: %s", cmd, result.to_dict())
-    return _cmd_response(result)
-
-
-@router.post("/update", summary="Flash firmware on open nodes")
-async def update_open_nodes(
-    files: Annotated[list[UploadFile], File()],
-    service: Annotated[NodesService, Depends(get_nodes_service)],
-    binary: Annotated[bool, Query()] = False,
-    offset: Annotated[int, Query()] = 0,
-) -> dict:
-    """Multipart upload: JSON array of node addresses + firmware binary."""
     node_addresses: list[str] = []
     firmware_data: bytes = b""
     firmware_name: str = "firmware"
 
-    for upload in files:
-        data = await upload.read()
-        fname = upload.filename or upload.name or ""
-        if fname.endswith(".json") or upload.content_type == "application/json":
-            import json  # noqa: PLC0415
-
+    form = await request.form()
+    for _, value in form.multi_items():
+        if isinstance(value, str):
+            continue
+        data = await value.read()
+        fname = value.filename or ""
+        if fname.endswith(".json") or value.content_type == "application/json":
             node_addresses = json.loads(data)
         else:
             firmware_data = data
             firmware_name = fname or "firmware"
+    return node_addresses, firmware_data, firmware_name
 
+
+async def _update_open_nodes(request: Request, service: NodesService) -> dict:
+    """POST /nodes?update : flash a firmware on open nodes."""
+    node_addresses, firmware_data, firmware_name = await _parse_nodes_and_firmware(
+        request
+    )
     if not node_addresses:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, detail="Missing node list JSON"
@@ -93,8 +66,18 @@ async def update_open_nodes(
     if not firmware_data:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Missing firmware file")
 
+    # Same parsing rules as the Java resource: Boolean.parseBoolean and a
+    # zero fallback when the offset is absent or not a number
+    binary = request.query_params.get("binary", "").lower() == "true"
+    try:
+        offset = int(request.query_params.get("offset", ""))
+    except ValueError:
+        offset = 0
+
     if binary:
         logger.info("Sending binary firmware format")
+    else:
+        logger.info("Sending non binary firmware format")
     result = service.update_open_nodes(
         node_addresses, firmware_data, firmware_name, binary, offset
     )
@@ -102,27 +85,11 @@ async def update_open_nodes(
     return _cmd_response(result)
 
 
-@router.post("/cn-update", summary="Flash firmware on control nodes")
-async def update_control_nodes(
-    files: Annotated[list[UploadFile], File()],
-    service: Annotated[NodesService, Depends(get_nodes_service)],
-) -> dict:
-    """Multipart upload: JSON array of node addresses + control-node firmware binary."""
-    import json
-
-    node_addresses: list[str] = []
-    firmware_data: bytes = b""
-    firmware_name: str = "firmware"
-
-    for upload in files:
-        data = await upload.read()
-        fname = upload.filename or upload.name or ""
-        if fname.endswith(".json") or upload.content_type == "application/json":
-            node_addresses = json.loads(data)
-        else:
-            firmware_data = data
-            firmware_name = fname or "firmware"
-
+async def _update_control_nodes(request: Request, service: NodesService) -> dict:
+    """POST /nodes?cn-update : flash a firmware on control nodes."""
+    node_addresses, firmware_data, firmware_name = await _parse_nodes_and_firmware(
+        request
+    )
     if not node_addresses:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, detail="Missing node list JSON"
@@ -133,15 +100,72 @@ async def update_control_nodes(
     return _cmd_response(result)
 
 
-@router.post("/profile", summary="Update control node monitoring profile")
-async def update_profile_control_nodes(
-    nodes: list[str],
-    profile: Profile,
-    service: Annotated[NodesService, Depends(get_nodes_service)],
-) -> dict:
+async def _update_profile(request: Request, service: NodesService) -> dict:
+    """POST /nodes?profile : body is {"update": {profile}, "nodes": [...]}."""
+    try:
+        body = await request.json()
+        nodes = list(body["nodes"])
+        profile = Profile.model_validate(body["update"])
+    except Exception as exc:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+        ) from exc
     result = service.update_profile_control_nodes(nodes, profile)
     logger.info("Nodes profile update results: %s", result.to_dict())
     return _cmd_response(result)
+
+
+async def _send_node_command(request: Request, service: NodesService) -> dict:
+    """POST /nodes?<cmd> : body is a JSON array of node addresses."""
+    query_items = request.query_params.multi_items()
+    if not query_items:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Unknown nodes command"
+        )
+    # Legacy contract: the command is the first query parameter name.
+    # ?cmd=<command> is also accepted for convenience.
+    name, value = query_items[0]
+    cmd = value if name == "cmd" else name
+
+    try:
+        nodes = list(await request.json())
+    except Exception as exc:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+        ) from exc
+
+    method_name = _NODE_COMMANDS.get(cmd)
+    if method_name is None:
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Unknown nodes command"
+        )
+    logger.info("Nodes %s: %s", cmd, nodes)
+    result = getattr(service, method_name)(nodes)
+    logger.info("Nodes %s results: %s", cmd, result.to_dict())
+    return _cmd_response(result)
+
+
+@router.post("", summary="Send node command (legacy query string contract)")
+async def post_nodes(
+    request: Request,
+    service: Annotated[NodesService, Depends(get_nodes_service)],
+) -> dict:
+    """Dispatch on the query string like the Java Restlet resource.
+
+    - POST /nodes?update : multipart node list + firmware for open nodes
+    - POST /nodes?cn-update : multipart node list + firmware for control nodes
+    - POST /nodes?profile : JSON {"update": {profile}, "nodes": [...]}
+    - POST /nodes?<cmd> : JSON node list; cmd in start, stop, reset,
+      debug-start, debug-stop, update-idle, cn-reset, profile-reset
+    """
+    params = request.query_params
+    if "update" in params:
+        return await _update_open_nodes(request, service)
+    if "cn-update" in params:
+        return await _update_control_nodes(request, service)
+    if "profile" in params:
+        return await _update_profile(request, service)
+    return await _send_node_command(request, service)
 
 
 @router.put("", summary="Reload node properties from OAR")
