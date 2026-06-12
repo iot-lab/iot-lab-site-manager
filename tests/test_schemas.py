@@ -83,3 +83,33 @@ def test_m3profile_serialisation():
     restored = M3Profile.model_validate_json(json_str)
     assert restored.profilename == "test"
     assert restored.consumption.period == 8244
+
+
+def test_profile_preserves_archi_and_unknown_fields():
+    """The gateway payload must keep the archi discriminator and any
+    subtype field, like the Java Jackson serialization."""
+    import json
+
+    from app.schemas.profile import Profile
+
+    payload = {
+        "profilename": "p1",
+        "archi": "m3",
+        "power": "battery",
+        "mobility": {"type": "circuit"},
+    }
+    profile = Profile.model_validate(payload)
+    restored = json.loads(profile.model_dump_json())
+    assert restored["archi"] == "m3"
+    assert restored["mobility"] == {"type": "circuit"}
+
+
+def test_profile_accepts_partial_consumption():
+    """Java tolerates null consumption parameters; so do we."""
+    from app.schemas.profile import Profile
+
+    profile = Profile.model_validate(
+        {"profilename": "p1", "consumption": {"current": True}}
+    )
+    assert profile.consumption.current is True
+    assert profile.consumption.period is None
