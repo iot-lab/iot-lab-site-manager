@@ -2,7 +2,11 @@ import logging
 import socket
 
 from app.clients.rest_client import RestClient
-from app.drivers.base import WALLTIME_ADDITIONAL_DELAY, WsnDriver
+from app.drivers.base import (
+    WALLTIME_ADDITIONAL_DELAY,
+    WsnDriver,
+    is_host_unreachable,
+)
 from app.schemas.experiment import ExperimentSite
 from app.schemas.profile import Profile
 from app.schemas.result import CommandResult
@@ -172,7 +176,12 @@ class M3Driver(WsnDriver):
         try:
             ret = self._rest.get("status")
             return CommandResult(self._network_address, ret.get("ret", 1))
-        except Exception:
+        except Exception as exc:
+            if is_host_unreachable(exc):
+                # Fixed node unreachable: the OAR ping checker detects this
+                # case, so do nothing. Mobile nodes are reported as failed.
+                logger.error("Host unreachable: %s", self._network_address)
+                return CommandResult(self._network_address, 1 if self._mobile else 0)
             logger.exception(
                 "get_status_gateway_node failed for %s", self._network_address
             )

@@ -15,6 +15,9 @@ class NodesService:
         self._manager = nodes_manager
         self._registry = driver_registry
 
+    def shutdown(self) -> None:
+        self._manager.shutdown()
+
     def start_open_nodes(self, network_addresses: list[str]) -> CommandsResult:
         return self._manager.start_open_nodes(
             self._registry.get_wsn_drivers_for(network_addresses)

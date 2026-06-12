@@ -4,7 +4,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.config import get_settings
-from app.core.deps import get_driver_registry
+from app.core.deps import (
+    get_driver_registry,
+    get_experiment_service,
+    get_nodes_service,
+)
+from app.managers.nodes_status_manager import NodesStatusManager
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -15,8 +20,13 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Loading driver registry from OAR API")
-    get_driver_registry()
+    registry = get_driver_registry()
+    nodes_status_manager = NodesStatusManager(get_settings(), registry)
+    nodes_status_manager.start()
     yield
+    nodes_status_manager.shutdown()
+    get_experiment_service().shutdown()
+    get_nodes_service().shutdown()
 
 
 app = FastAPI(

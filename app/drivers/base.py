@@ -1,3 +1,4 @@
+import errno
 from abc import ABC, abstractmethod
 
 from app.schemas.experiment import ExperimentSite
@@ -7,6 +8,26 @@ from app.schemas.result import CommandResult
 # OAR prologue/epilogue server timeout is 8 minutes; drivers add this delay to
 # experiment walltime so the gateway times out before OAR does.
 WALLTIME_ADDITIONAL_DELAY = 480  # seconds
+
+
+def is_host_unreachable(exc: Exception) -> bool:
+    """Tell whether an exception comes from an unreachable host.
+
+    Equivalent of catching NoRouteToHostException in the Java drivers: an
+    unreachable gateway is reported as OK because the OAR ping checker
+    detects this case itself.
+    """
+    causes: list[BaseException] = []
+    seen: BaseException | None = exc
+    while seen is not None and seen not in causes:
+        causes.append(seen)
+        seen = seen.__cause__ or seen.__context__
+    for cause in causes:
+        if getattr(cause, "errno", None) == errno.EHOSTUNREACH:
+            return True
+        if "no route to host" in str(cause).lower():
+            return True
+    return False
 
 
 class ResourceDriver(ABC):

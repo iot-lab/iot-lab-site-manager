@@ -38,6 +38,12 @@ class ExperimentService:
         # concurrent start/stop requests (synchronized(this) in Java)
         self._shared_files_lock = threading.Lock()
 
+    def shutdown(self) -> None:
+        """Mirror ExperimentServiceImpl @Invalidate: stop the pool and
+        restore the iptables service state."""
+        self._experiment_manager.shutdown()
+        self._firewall_manager.shutdown()
+
     def start_experiment(
         self,
         exp_id: int,

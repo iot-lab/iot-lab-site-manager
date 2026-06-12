@@ -332,6 +332,24 @@ def test_m3_get_status_gateway_node_failure(m3):
     assert result.ret == 1
 
 
+def test_m3_get_status_gateway_node_unreachable_fixed_node(m3):
+    """Java contract: unreachable fixed node is not reported as failed,
+    the OAR ping checker detects this case."""
+    m3._rest = MagicMock()
+    m3._rest.get.side_effect = OSError(113, "No route to host")
+    result = m3.get_status_gateway_node()
+    assert result.ret == 0
+
+
+def test_m3_get_status_gateway_node_unreachable_mobile_node(monkeypatch):
+    monkeypatch.setattr("app.drivers.m3.socket.gethostbyname", lambda h: "192.168.1.1")
+    m3 = M3Driver("m3-1.grenoble.iot-lab.info", mobile=True)
+    m3._rest = MagicMock()
+    m3._rest.get.side_effect = OSError(113, "No route to host")
+    result = m3.get_status_gateway_node()
+    assert result.ret == 1
+
+
 # ---------------------------------------------------------------------------
 # A8Driver — properties and firewall ports
 # ---------------------------------------------------------------------------
@@ -555,6 +573,13 @@ def test_a8_get_status_gateway_node_failure(a8):
     a8._rest.get.side_effect = RuntimeError("err")
     result = a8.get_status_gateway_node()
     assert result.ret == 1
+
+
+def test_a8_get_status_gateway_node_unreachable(a8):
+    a8._rest = MagicMock()
+    a8._rest.get.side_effect = OSError(113, "No route to host")
+    result = a8.get_status_gateway_node()
+    assert result.ret == 0
 
 
 # ---------------------------------------------------------------------------
@@ -863,3 +888,10 @@ def test_custom_get_status_gateway_node_failure(custom):
     custom._rest.get.side_effect = RuntimeError("err")
     result = custom.get_status_gateway_node()
     assert result.ret == 1
+
+
+def test_custom_get_status_gateway_node_unreachable(custom):
+    custom._rest = MagicMock()
+    custom._rest.get.side_effect = OSError(113, "No route to host")
+    result = custom.get_status_gateway_node()
+    assert result.ret == 0
