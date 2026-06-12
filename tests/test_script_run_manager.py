@@ -113,6 +113,14 @@ def test_setup_script_only(manager):
     assert any("start" in cmd and "42" in cmd for cmd in cmds)
 
 
+def test_create_dirs_chowns_script_run_path(manager):
+    """The recursive chown must target the script run root directory,
+    not a string with trailing characters stripped."""
+    manager._create_dirs()
+    cmds = [c[0][1] for c in manager._ssh.exec_ssh.call_args_list]
+    assert "chown -R senslabeh /var/run/scripts/" in cmds
+
+
 def test_setup_no_script_key_does_nothing(manager):
     manager.setup(42, "alice", {})
     manager._ssh.exec_ssh.assert_not_called()

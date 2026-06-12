@@ -14,10 +14,10 @@ class ScriptRunManager:
     def __init__(self, settings: Settings) -> None:
         self._host_ssh = settings.host_ssh
         self._user_ssh = settings.user_ssh
-        script_run_path = settings.script_run_path
+        self._script_run_path = settings.script_run_path
         self._script_tools_path = settings.script_tools_path
-        self._script_user_path = script_run_path + "script/"
-        self._script_conf_path = script_run_path + "etc/"
+        self._script_user_path = self._script_run_path + "script/"
+        self._script_conf_path = self._script_run_path + "etc/"
         self._run_script = settings.script_tools_path + "run_script"
         self._ssh = SshClient("root", settings.ssh_private_key_path, settings.ssh_port)
 
@@ -28,7 +28,7 @@ class ScriptRunManager:
         )
         self._ssh.exec_ssh(
             self._host_ssh,
-            f"chown -R senslabeh {self._script_user_path.rstrip('script/')}",
+            f"chown -R senslabeh {self._script_run_path}",
         )
 
     def _write_conf_file(
