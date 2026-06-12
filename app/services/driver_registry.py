@@ -7,8 +7,18 @@ from app.drivers.a8 import A8Driver
 from app.drivers.base import ResourceDriver, WsnDriver
 from app.drivers.custom import CustomDriver
 from app.drivers.m3 import M3Driver
+from app.drivers.nodecustom import NodeCustomDriver
 
 logger = logging.getLogger(__name__)
+
+# We don't want to work with OAR REST API links collection (limit = size of
+# the pages). The value must be greater than the testbed resources number.
+_OAR_LIMIT_SIZE = 3072
+
+
+def _flag(value) -> bool:
+    """Parse an OAR boolean property, encoded as int 1 or text "1"."""
+    return value in (1, "1", True)
 
 
 class DriverRegistry:
@@ -27,8 +37,8 @@ class DriverRegistry:
     def load(self) -> None:
         """Fetch resources from OAR API and rebuild the driver map."""
         try:
-            url = f"{self._oar_api_url}/resources/details"
-            resp = httpx.get(url, timeout=10)
+            url = f"{self._oar_api_url}/resources/full.json"
+            resp = httpx.get(url, params={"limit": _OAR_LIMIT_SIZE}, timeout=10)
             resp.raise_for_status()
             resources = resp.json().get("items", [])
         except Exception:
@@ -37,13 +47,18 @@ class DriverRegistry:
 
         new_drivers: dict[str, ResourceDriver] = {}
         for res in resources:
+            # Like the Java factory, only production resources of this site
+            # get a driver instance
+            if res.get("site") != self._site:
+                continue
+            if res.get("production") != "YES":
+                continue
             addr = res.get("network_address", "")
             archi = res.get("archi", "")
-            mobile = bool(res.get("mobile", False))
-            camera = bool(res.get("camera", False))
-            radio = res.get("radio_sniffing", "")
+            mobile = _flag(res.get("mobile"))
+            camera = _flag(res.get("camera"))
             try:
-                driver = self._make_driver(addr, archi, mobile, camera, radio)
+                driver = self._make_driver(addr, archi, mobile, camera)
                 if driver:
                     new_drivers[addr] = driver
             except Exception:
@@ -58,18 +73,21 @@ class DriverRegistry:
         archi: str,
         mobile: bool,
         camera: bool,
-        radio: str,
     ) -> ResourceDriver | None:
-        base = archi.split(":")[0].lower() if archi else ""
+        # archi is "<base>:<radio type>", e.g. "m3:at86rf231"
+        parts = archi.split(":") if archi else [""]
+        base = parts[0].lower()
+        radio_type = parts[1] if len(parts) > 1 else ""
         if base == "m3":
-            return M3Driver(network_address, radio, mobile, camera)
+            return M3Driver(network_address, radio_type, mobile, camera)
         if base == "a8":
-            return A8Driver(network_address, radio, mobile)
-        if base in ("custom", "des", "rtl-sdr", "lora-gw"):
-            return CustomDriver(network_address, radio, mobile, camera)
-        # Treat unknown archi as custom
+            return A8Driver(network_address, radio_type, mobile)
+        if base == "rpi3":
+            return NodeCustomDriver(network_address, radio_type, mobile, base)
+        # Like the Java factory, any other archi (custom, des, rtl-sdr,
+        # lora-gw, unknown boards) gets a custom driver
         if network_address:
-            return CustomDriver(network_address, radio, mobile, camera)
+            return CustomDriver(network_address, radio_type, mobile, camera)
         return None
 
     def get_drivers_for(self, network_addresses: list[str]) -> list[ResourceDriver]:
