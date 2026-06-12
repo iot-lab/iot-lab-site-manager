@@ -18,61 +18,66 @@ def _mock_response(json_data, status=200):
 
 @pytest.fixture
 def rest():
-    return RestClient("http://192.168.1.1:8080/")
+    client = RestClient("http://192.168.1.1:8080/")
+    client._client = MagicMock()
+    return client
 
 
 def test_rest_get(rest):
-    with patch("app.clients.rest_client.httpx.Client") as MockClient:
-        instance = MockClient.return_value.__enter__.return_value
-        instance.get.return_value = _mock_response({"ret": 0})
-        result = rest.get("status")
+    rest._client.get.return_value = _mock_response({"ret": 0})
+    result = rest.get("status")
     assert result == {"ret": 0}
-    instance.get.assert_called_once_with("http://192.168.1.1:8080/status")
+    rest._client.get.assert_called_once_with("http://192.168.1.1:8080/status")
 
 
 def test_rest_put(rest):
-    with patch("app.clients.rest_client.httpx.Client") as MockClient:
-        instance = MockClient.return_value.__enter__.return_value
-        instance.put.return_value = _mock_response({"ret": 0})
-        result = rest.put("open/start")
+    rest._client.put.return_value = _mock_response({"ret": 0})
+    result = rest.put("open/start")
     assert result == {"ret": 0}
 
 
 def test_rest_post_json(rest):
-    with patch("app.clients.rest_client.httpx.Client") as MockClient:
-        instance = MockClient.return_value.__enter__.return_value
-        instance.post.return_value = _mock_response({"ret": 0})
-        result = rest.post_json("exp/update", '{"profilename":"p"}')
+    rest._client.post.return_value = _mock_response({"ret": 0})
+    result = rest.post_json("exp/update", '{"profilename":"p"}')
     assert result == {"ret": 0}
-    _, kwargs = instance.post.call_args
+    _, kwargs = rest._client.post.call_args
     assert kwargs["headers"]["Content-Type"] == "application/json"
 
 
 def test_rest_post_multipart(rest):
-    with patch("app.clients.rest_client.httpx.Client") as MockClient:
-        instance = MockClient.return_value.__enter__.return_value
-        instance.post.return_value = _mock_response({"ret": 0})
-        files = {"firmware": ("fw.elf", b"\x7fELF")}
-        result = rest.post_multipart("open/flash", files, {"binary": "true"})
+    rest._client.post.return_value = _mock_response({"ret": 0})
+    files = {"firmware": ("fw.elf", b"\x7fELF")}
+    result = rest.post_multipart("open/flash", files, {"binary": "true"})
     assert result == {"ret": 0}
-    instance.post.assert_called_once()
+    rest._client.post.assert_called_once()
 
 
 def test_rest_delete(rest):
-    with patch("app.clients.rest_client.httpx.Client") as MockClient:
-        instance = MockClient.return_value.__enter__.return_value
-        instance.delete.return_value = _mock_response({"ret": 0})
-        result = rest.delete("exp/stop")
+    rest._client.delete.return_value = _mock_response({"ret": 0})
+    result = rest.delete("exp/stop")
     assert result == {"ret": 0}
 
 
 def test_rest_url_strips_slash():
     c = RestClient("http://host:8080")
+    c._client = MagicMock()
+    c._client.get.return_value = _mock_response({"ret": 0})
+    c.get("/status")
+    c._client.get.assert_called_once_with("http://host:8080/status")
+
+
+def test_rest_reuses_one_client_and_closes():
+    """The underlying httpx.Client must be created once and closeable."""
     with patch("app.clients.rest_client.httpx.Client") as MockClient:
-        instance = MockClient.return_value.__enter__.return_value
+        c = RestClient("http://host:8080")
+        MockClient.assert_called_once()
+        instance = MockClient.return_value
         instance.get.return_value = _mock_response({"ret": 0})
-        c.get("/status")
-    instance.get.assert_called_once_with("http://host:8080/status")
+        c.get("status")
+        c.get("status")
+        assert instance.get.call_count == 2
+        c.close()
+        instance.close.assert_called_once()
 
 
 # --- SshClient ---
