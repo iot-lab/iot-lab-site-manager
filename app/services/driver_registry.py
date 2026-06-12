@@ -1,4 +1,5 @@
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
@@ -14,6 +15,10 @@ logger = logging.getLogger(__name__)
 # We don't want to work with OAR REST API links collection (limit = size of
 # the pages). The value must be greater than the testbed resources number.
 _OAR_LIMIT_SIZE = 3072
+
+# Driver constructors resolve DNS names (twice for A8 nodes); creating them
+# concurrently keeps startup and PUT /nodes reloads fast on large sites
+_LOAD_MAX_WORKERS = 32
 
 
 def _flag(value) -> bool:
@@ -45,27 +50,33 @@ class DriverRegistry:
             logger.exception("Failed to load resources from OAR API")
             return
 
+        # Like the Java factory, only production resources of this site
+        # get a driver instance
+        eligible = [
+            res
+            for res in resources
+            if res.get("site") == self._site and res.get("production") == "YES"
+        ]
+
         new_drivers: dict[str, ResourceDriver] = {}
-        for res in resources:
-            # Like the Java factory, only production resources of this site
-            # get a driver instance
-            if res.get("site") != self._site:
-                continue
-            if res.get("production") != "YES":
-                continue
-            addr = res.get("network_address", "")
-            archi = res.get("archi", "")
-            mobile = _flag(res.get("mobile"))
-            camera = _flag(res.get("camera"))
-            try:
-                driver = self._make_driver(addr, archi, mobile, camera)
+        with ThreadPoolExecutor(max_workers=_LOAD_MAX_WORKERS) as pool:
+            for addr, driver in pool.map(self._build_driver, eligible):
                 if driver:
                     new_drivers[addr] = driver
-            except Exception:
-                logger.exception("Failed to create driver for %s", addr)
 
         self._drivers = new_drivers
         logger.info("DriverRegistry loaded %d drivers", len(self._drivers))
+
+    def _build_driver(self, res: dict) -> tuple[str, ResourceDriver | None]:
+        addr = res.get("network_address", "")
+        archi = res.get("archi", "")
+        mobile = _flag(res.get("mobile"))
+        camera = _flag(res.get("camera"))
+        try:
+            return addr, self._make_driver(addr, archi, mobile, camera)
+        except Exception:
+            logger.exception("Failed to create driver for %s", addr)
+            return addr, None
 
     def _make_driver(
         self,
