@@ -1,0 +1,87 @@
+from abc import ABC, abstractmethod
+
+from app.schemas.experiment import ExperimentSite
+from app.schemas.profile import Profile
+from app.schemas.result import CommandResult
+
+# OAR prologue/epilogue server timeout is 8 minutes; drivers add this delay to
+# experiment walltime so the gateway times out before OAR does.
+WALLTIME_ADDITIONAL_DELAY = 480  # seconds
+
+
+class ResourceDriver(ABC):
+    """Abstract base for all node resource drivers."""
+
+    @property
+    @abstractmethod
+    def network_address(self) -> str: ...
+
+    @property
+    @abstractmethod
+    def gateway_ip(self) -> str: ...
+
+    @property
+    @abstractmethod
+    def is_mobile(self) -> bool: ...
+
+    @abstractmethod
+    def get_firewall_ports(self) -> list[tuple[str, int]]:
+        """Return list of (ip_address, port) pairs to open in iptables."""
+        ...
+
+    @abstractmethod
+    def start_experiment(
+        self,
+        exp_id: int,
+        exp_site: ExperimentSite,
+        exp_files: dict[tuple[str, str], bytes],
+    ) -> CommandResult: ...
+
+    @abstractmethod
+    def stop_experiment(
+        self, exp_id: int, exp_site: ExperimentSite
+    ) -> CommandResult: ...
+
+
+class WsnDriver(ResourceDriver):
+    """Extended interface for WSN (wireless sensor node) drivers."""
+
+    @abstractmethod
+    def start_open_node(self) -> CommandResult: ...
+
+    @abstractmethod
+    def stop_open_node(self) -> CommandResult: ...
+
+    @abstractmethod
+    def reset_open_node(self) -> CommandResult: ...
+
+    @abstractmethod
+    def debug_start_open_node(self) -> CommandResult: ...
+
+    @abstractmethod
+    def debug_stop_open_node(self) -> CommandResult: ...
+
+    @abstractmethod
+    def update_open_node(
+        self, firmware: bytes, firmware_name: str, binary: bool = False, offset: int = 0
+    ) -> CommandResult: ...
+
+    @abstractmethod
+    def flash_idle_open_node(self) -> CommandResult: ...
+
+    @abstractmethod
+    def reset_profile_control_node(self) -> CommandResult: ...
+
+    @abstractmethod
+    def update_profile_control_node(self, profile: Profile) -> CommandResult: ...
+
+    @abstractmethod
+    def reset_control_node(self) -> CommandResult: ...
+
+    @abstractmethod
+    def update_control_node(
+        self, firmware: bytes, firmware_name: str
+    ) -> CommandResult: ...
+
+    @abstractmethod
+    def get_status_gateway_node(self) -> CommandResult: ...

@@ -1,0 +1,85 @@
+from app.schemas.experiment import (
+    ExperimentSite,
+    FirmwareAssociation,
+    ProfileAssociation,
+)
+from app.schemas.profile import Consumption, M3Profile, Radio
+from app.schemas.result import CommandResult, CommandsResult
+
+
+def test_commands_result_to_dict():
+    results = [
+        CommandResult("m3-1.grenoble.iot-lab.info", 0),
+        CommandResult("m3-2.grenoble.iot-lab.info", 1),
+    ]
+    cr = CommandsResult(results)
+    d = cr.to_dict()
+    assert "m3-1.grenoble.iot-lab.info" in d[0]
+    assert "m3-2.grenoble.iot-lab.info" in d[1]
+
+
+def test_commands_result_failed():
+    nodes = {"m3-1.grenoble.iot-lab.info", "m3-2.grenoble.iot-lab.info"}
+    cr = CommandsResult.failed(nodes)
+    d = cr.to_dict()
+    assert len(d[1]) == 2
+
+
+def test_commands_result_merge_fills_missing():
+    completed = [CommandResult("m3-1.grenoble.iot-lab.info", 0)]
+    all_nodes = {"m3-1.grenoble.iot-lab.info", "m3-2.grenoble.iot-lab.info"}
+    cr = CommandsResult.merge(completed, all_nodes)
+    d = cr.to_dict()
+    assert "m3-1.grenoble.iot-lab.info" in d[0]
+    assert "m3-2.grenoble.iot-lab.info" in d[1]
+
+
+def test_experiment_site_get_firmware_name():
+    exp = ExperimentSite(
+        owner="user1",
+        nodes=["m3-1.grenoble.iot-lab.info", "m3-2.grenoble.iot-lab.info"],
+        duration=10,
+        firmwareassociations=[
+            FirmwareAssociation(
+                firmwarename="firmware.elf",
+                nodes=["m3-1.grenoble.iot-lab.info"],
+            )
+        ],
+    )
+    assert exp.get_firmware_name("m3-1.grenoble.iot-lab.info") == "firmware.elf"
+    assert exp.get_firmware_name("m3-2.grenoble.iot-lab.info") is None
+
+
+def test_experiment_site_get_profile():
+    profile = M3Profile(profilename="myprofile", power="dc")
+    exp = ExperimentSite(
+        owner="user1",
+        nodes=["m3-1.grenoble.iot-lab.info"],
+        duration=5,
+        profileassociations=[
+            ProfileAssociation(
+                profilename="myprofile",
+                nodes=["m3-1.grenoble.iot-lab.info"],
+            )
+        ],
+        profiles={"myprofile": profile},
+    )
+    p = exp.get_profile("m3-1.grenoble.iot-lab.info")
+    assert p is not None
+    assert p.profilename == "myprofile"
+    assert exp.get_profile("m3-2.grenoble.iot-lab.info") is None
+
+
+def test_m3profile_serialisation():
+    p = M3Profile(
+        profilename="test",
+        power="dc",
+        consumption=Consumption(
+            current=True, voltage=True, power=False, period=8244, average=1
+        ),
+        radio=Radio(mode="rssi", channels=[11, 26], period=1),
+    )
+    json_str = p.model_dump_json()
+    restored = M3Profile.model_validate_json(json_str)
+    assert restored.profilename == "test"
+    assert restored.consumption.period == 8244

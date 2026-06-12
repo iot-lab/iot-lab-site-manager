@@ -1,0 +1,141 @@
+# IoT-LAB Site Manager
+
+FastAPI-based site manager for the FIT IoT-LAB testbed. This service runs on
+each IoT-LAB site and manages experiment lifecycle, node control, and resource
+tracking.
+
+## Overview
+
+The site manager exposes a REST API consumed by the IoT-LAB scheduler (OAR)
+and front-end services. It handles:
+
+- **Experiment start/stop**: configures firewall rules, uploads firmware,
+  starts/stops gateway drivers in parallel.
+- **Node commands**: start, stop, reset, debug, firmware flash (open nodes and
+  control nodes).
+- **Script management**: uploads and runs user experiment scripts on the
+  frontend SSH host.
+- **Driver registry**: discovers node drivers dynamically from the OAR resource
+  API.
+
+## Architecture
+
+```
+app/
+├── core/
+│   ├── config.py        # Settings (pydantic-settings, .env file)
+│   └── deps.py          # FastAPI dependency factories (lru_cache singletons)
+├── clients/
+│   ├── rest_client.py   # httpx-based HTTP client for gateway REST APIs
+│   └── ssh_client.py    # paramiko-based SSH/SFTP client
+├── drivers/
+│   ├── base.py          # ResourceDriver / WsnDriver ABCs
+│   ├── m3.py            # M3 ARM node driver
+│   ├── a8.py            # A8 Linux node driver
+│   └── custom.py        # Custom/unknown hardware driver
+├── managers/
+│   ├── experiment_manager.py         # Parallel start/stop via ThreadPoolExecutor
+│   ├── nodes_manager.py              # Parallel node command dispatch
+│   ├── firewall_manager.py           # iptables rule generation and SSH apply
+│   ├── script_run_manager.py         # User script upload and lifecycle
+│   └── linux_distribution_manager.py # A8 Linux image distribution
+├── services/
+│   ├── driver_registry.py   # OAR API-based driver discovery
+│   ├── experiment_dao.py     # Filesystem persistence for experiment state
+│   ├── experiment_service.py # High-level experiment orchestration
+│   └── nodes_service.py      # High-level node command orchestration
+├── routers/
+│   ├── experiments.py   # /experiments endpoints
+│   └── nodes.py         # /nodes endpoints
+└── main.py
+```
+
+## API Endpoints
+
+### Experiments
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/experiments/{exp_id}` | Start experiment (multipart: JSON + firmware) |
+| `DELETE` | `/experiments/{exp_id}` | Stop experiment |
+| `POST` | `/experiments/{exp_id}/script` | Run user script |
+| `PUT` | `/experiments/{exp_id}` | Kill user script |
+| `GET` | `/experiments/{exp_id}` | Get script status |
+
+### Nodes
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/nodes?cmd=<cmd>` | Send command (start/stop/reset/debug-start/debug-stop/update-idle/cn-reset/profile-reset) |
+| `POST` | `/nodes/update` | Flash firmware on open nodes |
+| `POST` | `/nodes/cn-update` | Flash firmware on control nodes |
+| `POST` | `/nodes/profile` | Update monitoring profile |
+| `PUT` | `/nodes` | Reload node properties from OAR |
+
+### Health
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/health` | Health check |
+
+## Configuration
+
+Settings are loaded from environment variables or a `.env` file. Required
+variables:
+
+| Variable | Description |
+|----------|-------------|
+| `SITE` | Site name (e.g. `grenoble`) |
+| `DNS_DOMAIN` | DNS domain (e.g. `iot-lab.info`) |
+| `OAR_API_URL` | OAR API base URL |
+| `HOST_SSH` | SSH host for firewall/script management |
+| `USER_SSH` | SSH username |
+| `HOST_NFS` | NFS host for A8 Linux image distribution |
+| `EXPERIMENTS_HOME_PATH` | Path for experiment state files |
+| `USERS_HOME_PATH` | Path for user home directories |
+| `FIRMWARES_PATH` | Path for firmware storage |
+
+Optional variables with defaults:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SSH_PORT` | `2222` | SSH port |
+| `NETWORK_INTERFACE` | `eth0` | Network interface for iptables |
+| `API_PREFIX` | `` | FastAPI `root_path` prefix |
+| `SCRIPT_TOOLS_PATH` | `/usr/local/bin/senslab/` | Path to script tools |
+| `SCRIPT_RUN_PATH` | `/usr/local/senslab/run_script/` | Base path for run_script |
+
+## Development
+
+Install [Hatch](https://hatch.pypa.io/):
+
+```bash
+pip install hatch
+```
+
+Run tests with coverage:
+
+```bash
+hatch run pytest tests/
+```
+
+Lint and format:
+
+```bash
+hatch fmt
+```
+
+Run the server locally (requires a valid `.env`):
+
+```bash
+hatch run uvicorn app.main:app --reload
+```
+
+## Dependencies
+
+- **FastAPI** — web framework
+- **uvicorn** — ASGI server
+- **pydantic / pydantic-settings** — settings and schema validation
+- **httpx** — sync HTTP client for gateway REST APIs
+- **paramiko** — SSH/SFTP client
+- **python-multipart** — multipart file upload support

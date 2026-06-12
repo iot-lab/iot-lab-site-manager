@@ -1,0 +1,54 @@
+from pydantic import BaseModel
+
+from app.schemas.profile import Profile
+
+
+class FirmwareAssociation(BaseModel):
+    firmwarename: str
+    nodes: list[str]
+
+
+class ProfileAssociation(BaseModel):
+    profilename: str
+    nodes: list[str]
+
+
+class ScriptAssociation(BaseModel):
+    scriptname: str
+    sites: list[str]
+
+
+class ScriptConfigAssociation(BaseModel):
+    scriptconfigname: str
+    sites: list[str]
+
+
+class SiteAssociations(BaseModel):
+    script: list[ScriptAssociation] | None = None
+    scriptconfig: list[ScriptConfigAssociation] | None = None
+
+
+class ExperimentSite(BaseModel):
+    owner: str
+    nodes: list[str]
+    duration: int
+    firmwareassociations: list[FirmwareAssociation] | None = None
+    profileassociations: list[ProfileAssociation] | None = None
+    profiles: dict[str, Profile] | None = None
+    siteassociations: SiteAssociations | None = None
+
+    def get_firmware_name(self, network_address: str) -> str | None:
+        if not self.firmwareassociations:
+            return None
+        for fa in self.firmwareassociations:
+            if network_address in fa.nodes:
+                return fa.firmwarename
+        return None
+
+    def get_profile(self, network_address: str) -> Profile | None:
+        if not self.profileassociations or not self.profiles:
+            return None
+        for pa in self.profileassociations:
+            if network_address in pa.nodes:
+                return self.profiles.get(pa.profilename)
+        return None

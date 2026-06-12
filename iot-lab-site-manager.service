@@ -1,0 +1,15 @@
+[Unit]
+Description=IoT-LAB Site Manager
+After=network.target
+
+[Service]
+Type=simple
+User=iotlab
+WorkingDirectory=/opt/iot-lab-site-manager
+EnvironmentFile=/etc/iotlab/site-manager.env
+ExecStart=/opt/iot-lab-site-manager/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

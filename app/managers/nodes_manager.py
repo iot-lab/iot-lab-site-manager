@@ -1,0 +1,81 @@
+import logging
+from concurrent.futures import ThreadPoolExecutor, wait
+
+from app.drivers.base import WsnDriver
+from app.schemas.profile import Profile
+from app.schemas.result import CommandResult, CommandsResult
+
+logger = logging.getLogger(__name__)
+
+
+class NodesManager:
+    def __init__(self) -> None:
+        self._pool = ThreadPoolExecutor()
+
+    def shutdown(self) -> None:
+        self._pool.shutdown(wait=False)
+
+    def _run(self, resources: list[WsnDriver], fn_name: str, *args) -> CommandsResult:
+        futures = {
+            self._pool.submit(getattr(r, fn_name), *args): r.network_address
+            for r in resources
+        }
+        done, _ = wait(futures)
+        results: list[CommandResult] = []
+        for f in done:
+            try:
+                results.append(f.result())
+            except Exception:
+                addr = futures[f]
+                logger.error("Error in %s for %s", fn_name, addr)
+                results.append(CommandResult(addr, 1))
+        return CommandsResult(results)
+
+    def start_open_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
+        return self._run(resources, "start_open_node")
+
+    def stop_open_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
+        return self._run(resources, "stop_open_node")
+
+    def reset_open_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
+        return self._run(resources, "reset_open_node")
+
+    def debug_start_open_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
+        return self._run(resources, "debug_start_open_node")
+
+    def debug_stop_open_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
+        return self._run(resources, "debug_stop_open_node")
+
+    def flash_idle_open_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
+        return self._run(resources, "flash_idle_open_node")
+
+    def update_open_nodes(
+        self,
+        resources: list[WsnDriver],
+        firmware: bytes,
+        firmware_name: str,
+        binary: bool = False,
+        offset: int = 0,
+    ) -> CommandsResult:
+        return self._run(
+            resources, "update_open_node", firmware, firmware_name, binary, offset
+        )
+
+    def reset_profile_control_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
+        return self._run(resources, "reset_profile_control_node")
+
+    def update_profile_control_nodes(
+        self, resources: list[WsnDriver], profile: Profile
+    ) -> CommandsResult:
+        return self._run(resources, "update_profile_control_node", profile)
+
+    def reset_control_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
+        return self._run(resources, "reset_control_node")
+
+    def update_control_nodes(
+        self,
+        resources: list[WsnDriver],
+        firmware: bytes,
+        firmware_name: str,
+    ) -> CommandsResult:
+        return self._run(resources, "update_control_node", firmware, firmware_name)

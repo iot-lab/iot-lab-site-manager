@@ -1,0 +1,53 @@
+import logging
+from collections import defaultdict
+
+from app.clients.ssh_client import SshClient
+from app.core.config import Settings
+from app.drivers.a8 import A8Driver
+from app.drivers.base import ResourceDriver
+
+logger = logging.getLogger(__name__)
+
+
+class LinuxDistributionManager:
+    """Runs Linux image distribution scripts on NFS host for A8 nodes."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._host_nfs = settings.host_nfs
+        self._ssh = SshClient("root", settings.ssh_private_key_path, settings.ssh_port)
+
+    def _exec_distributions(
+        self,
+        exp_id: int,
+        user_login: str,
+        distributions: dict[str, list[str]],
+    ) -> None:
+        for idx, (script_path, ip_list) in enumerate(distributions.items()):
+            dest_dir = f"{exp_id}_{idx}"
+            ip_args = " ".join(ip_list)
+            cmd = f"{script_path} {user_login} {dest_dir} {ip_args}"
+            self._ssh.exec_ssh(self._host_nfs, cmd)
+
+    def _collect(
+        self, resources: list[ResourceDriver], action: str
+    ) -> dict[str, list[str]]:
+        dist: dict[str, list[str]] = defaultdict(list)
+        for r in resources:
+            if not isinstance(r, A8Driver):
+                continue
+            script, dist_path, ip = r.get_linux_distribution(action)
+            key = f"{script} {dist_path}"
+            dist[key].append(ip)
+        return dist
+
+    def setup(
+        self, exp_id: int, user_login: str, resources: list[ResourceDriver]
+    ) -> None:
+        dist = self._collect(resources, "start")
+        self._exec_distributions(exp_id, user_login, dist)
+
+    def teardown(
+        self, exp_id: int, user_login: str, resources: list[ResourceDriver]
+    ) -> None:
+        dist = self._collect(resources, "stop")
+        self._exec_distributions(exp_id, user_login, dist)

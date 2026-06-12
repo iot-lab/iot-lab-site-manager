@@ -1,0 +1,90 @@
+import logging
+import os
+import subprocess
+
+from app.core.config import Settings
+from app.schemas.experiment import ExperimentSite, SiteAssociations
+
+logger = logging.getLogger(__name__)
+
+
+class ExperimentDao:
+    """Filesystem persistence for experiment site data (mirrors ExperimentDao.java)."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._exp_home = settings.experiments_home_path
+        self._users_home = settings.users_home_path
+        self._firmwares_path = settings.firmwares_path
+
+    def _exp_dir(self, exp_id: int) -> str:
+        path = os.path.join(self._exp_home, str(exp_id))
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def _user_exp_path(self, user_login: str, exp_id: int) -> str:
+        return os.path.join(self._users_home, user_login, ".senslab", str(exp_id))
+
+    # ---- ExperimentSite persistence ----
+
+    def save_experiment_site(self, exp_id: int, exp_site: ExperimentSite) -> None:
+        path = os.path.join(self._exp_dir(exp_id), f"{exp_id}.json")
+        with open(path, "w") as f:
+            f.write(exp_site.model_dump_json())
+
+    def get_experiment_site(self, exp_id: int) -> ExperimentSite:
+        path = os.path.join(self._exp_dir(exp_id), f"{exp_id}.json")
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"Experiment site {exp_id} not found")
+        with open(path) as f:
+            return ExperimentSite.model_validate_json(f.read())
+
+    def delete_experiment_site_files(self, exp_id: int) -> None:
+        import shutil  # noqa: PLC0415
+
+        path = os.path.join(self._exp_home, str(exp_id))
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+
+    # ---- User experiment directory ----
+
+    def create_user_exp_dir(self, exp_id: int, user_login: str) -> None:
+        base = self._user_exp_path(user_login, exp_id)
+        for sub in ("event", "sniffer", "consumption", "radio", "log"):
+            dirpath = os.path.join(base, sub)
+            os.makedirs(dirpath, exist_ok=True)
+            subprocess.run(["chmod", "770", dirpath], check=False)
+            subprocess.run(["chown", ":senslab", dirpath], check=False)
+        senslab = os.path.join(self._users_home, user_login, ".senslab")
+        last_link = os.path.join(senslab, "last")
+        try:
+            if os.path.lexists(last_link):
+                os.unlink(last_link)
+            os.symlink(str(exp_id), last_link)
+        except Exception:
+            logger.error(
+                "Could not create 'last' symlink for %s exp %d", user_login, exp_id
+            )
+
+    # ---- Firmware / profile bytes from multipart ----
+
+    def get_firmware(self, firmwares_path: str, firmware_name: str) -> bytes:
+        path = os.path.join(self._firmwares_path, firmware_name)
+        with open(path, "rb") as f:
+            return f.read()
+
+    # ---- Script files ----
+
+    def save_script_file(self, exp_id: int, filename: str, data: bytes) -> str:
+        path = os.path.join(self._exp_dir(exp_id), filename)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    # ---- SiteAssociations from JSON bytes ----
+
+    @staticmethod
+    def parse_site_associations(data: bytes) -> SiteAssociations | None:
+        try:
+            return SiteAssociations.model_validate_json(data)
+        except Exception:
+            return None
