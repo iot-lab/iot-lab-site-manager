@@ -1,3 +1,4 @@
+import json
 import logging
 from typing import Annotated
 
@@ -6,6 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import Settings, get_settings
 from app.core.deps import get_driver_registry, get_nodes_service
+from app.routers.multipart import split_json_part
 from app.schemas.profile import Profile
 from app.services.driver_registry import DriverRegistry
 from app.services.nodes_service import NodesService
@@ -35,23 +37,13 @@ async def _parse_nodes_and_firmware(
     request: Request,
 ) -> tuple[list[str], bytes, str]:
     """Parse a legacy multipart upload: JSON node list + firmware binary."""
-    import json  # noqa: PLC0415
-
-    node_addresses: list[str] = []
+    nodes_data, files = await split_json_part(request)
+    node_addresses: list[str] = json.loads(nodes_data) if nodes_data else []
     firmware_data: bytes = b""
     firmware_name: str = "firmware"
-
-    form = await request.form()
-    for _, value in form.multi_items():
-        if isinstance(value, str):
-            continue
-        data = await value.read()
-        fname = value.filename or ""
-        if fname.endswith(".json") or value.content_type == "application/json":
-            node_addresses = json.loads(data)
-        else:
-            firmware_data = data
-            firmware_name = fname or "firmware"
+    for fname, data in files.items():
+        firmware_data = data
+        firmware_name = fname or "firmware"
     return node_addresses, firmware_data, firmware_name
 
 

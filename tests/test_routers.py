@@ -118,6 +118,41 @@ def test_start_experiment_with_firmware(client, mock_exp_svc):
     assert "fw.elf" in fw_files
 
 
+def test_start_experiment_json_chosen_by_content_type(client, mock_exp_svc):
+    """A script config named *.json must not replace the experiment JSON."""
+    exp_site = ExperimentSite(owner="u1", nodes=["m3-1.site"], duration=10)
+    exp_json = exp_site.model_dump_json().encode()
+    resp = client.post(
+        "/experiments/42",
+        files=[
+            ("files", ("42grenoble.json", exp_json, "application/json")),
+            ("files", ("config.json", b"KEY=1", "application/octet-stream")),
+        ],
+    )
+    assert resp.status_code == 200
+    exp_data, files = mock_exp_svc.start_experiment.call_args[0][1:]
+    assert ExperimentSite.model_validate_json(exp_data).owner == "u1"
+    assert files == {"config.json": b"KEY=1"}
+
+
+def test_start_experiment_json_falls_back_to_extension(client, mock_exp_svc):
+    exp_site = ExperimentSite(owner="u1", nodes=["m3-1.site"], duration=10)
+    resp = client.post(
+        "/experiments/42",
+        files=[
+            ("files", ("fw.elf", b"\x7fELF", "application/octet-stream")),
+            (
+                "files",
+                ("exp.json", exp_site.model_dump_json().encode(), "text/plain"),
+            ),
+        ],
+    )
+    assert resp.status_code == 200
+    exp_data, files = mock_exp_svc.start_experiment.call_args[0][1:]
+    assert ExperimentSite.model_validate_json(exp_data).owner == "u1"
+    assert files == {"fw.elf": b"\x7fELF"}
+
+
 def test_start_experiment_missing_json(client):
     resp = client.post(
         "/experiments/42",

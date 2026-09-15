@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from starlette.concurrency import run_in_threadpool
 
 from app.core.deps import get_experiment_service
+from app.routers.multipart import split_json_part
 from app.services.experiment_service import ExperimentService
 
 router = APIRouter(prefix="/experiments", tags=["experiments"])
@@ -15,28 +16,10 @@ def _cmd_response(cmd_result) -> dict:
     return cmd_result.to_dict()
 
 
-async def _parse_multipart(request: Request) -> tuple[bytes | None, dict[str, bytes]]:
-    """Split a legacy multipart upload into (JSON file, other files by name)."""
-    json_data: bytes | None = None
-    other_files: dict[str, bytes] = {}
-
-    form = await request.form()
-    for _, value in form.multi_items():
-        if isinstance(value, str):
-            continue
-        data = await value.read()
-        filename = value.filename or ""
-        if filename.endswith(".json") or value.content_type == "application/json":
-            json_data = data
-        else:
-            other_files[filename] = data
-    return json_data, other_files
-
-
 async def _start_experiment(
     exp_id: int, request: Request, service: ExperimentService
 ) -> dict:
-    exp_site_data, firmware_files = await _parse_multipart(request)
+    exp_site_data, firmware_files = await split_json_part(request)
     if exp_site_data is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, detail="Missing experiment JSON file"
@@ -53,7 +36,7 @@ async def _start_experiment(
 async def _run_experiment_script(
     exp_id: int, user_login: str, request: Request, service: ExperimentService
 ) -> dict:
-    site_assoc_data, script_files = await _parse_multipart(request)
+    site_assoc_data, script_files = await split_json_part(request)
     if site_assoc_data is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, detail="Missing site associations JSON"
