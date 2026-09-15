@@ -31,28 +31,28 @@ class Radio(BaseModel):
 class Profile(BaseModel):
     """Monitoring profile forwarded verbatim to the gateways.
 
-    The Java Profile databinding is polymorphic on the archi property
-    (wsn430/m3/a8/custom) and Jackson serializes the discriminator and any
+    The Java Profile databinding is polymorphic on the nodearch property
+    (m3/a8/custom) and Jackson serializes the discriminator and any
     subtype field. Unknown fields are therefore kept (extra="allow") so the
-    JSON sent to the gateways matches what the client uploaded.
+    JSON sent to the gateways matches what the testbed manager uploaded.
     """
 
     model_config = ConfigDict(extra="allow")
 
     profilename: str
-    archi: str | None = None
+    nodearch: str | None = None
     power: str | None = None
     consumption: Consumption | None = None
     radio: Radio | None = None
 
 
 class M3Profile(Profile):
-    archi: Literal["m3"] = "m3"
+    nodearch: Literal["m3"] = "m3"
 
 
 class A8Profile(Profile):
-    archi: Literal["a8"] = "a8"
+    nodearch: Literal["a8"] = "a8"
 
 
 class CustomProfile(Profile):
-    archi: Literal["custom"] = "custom"
+    nodearch: Literal["custom"] = "custom"

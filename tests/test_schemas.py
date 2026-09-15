@@ -85,8 +85,8 @@ def test_m3profile_serialisation():
     assert restored.consumption.period == 8244
 
 
-def test_profile_preserves_archi_and_unknown_fields():
-    """The gateway payload must keep the archi discriminator and any
+def test_profile_preserves_nodearch_and_unknown_fields():
+    """The gateway payload must keep the nodearch discriminator and any
     subtype field, like the Java Jackson serialization."""
     import json
 
@@ -94,14 +94,45 @@ def test_profile_preserves_archi_and_unknown_fields():
 
     payload = {
         "profilename": "p1",
-        "archi": "m3",
+        "nodearch": "m3",
         "power": "battery",
         "mobility": {"type": "circuit"},
     }
     profile = Profile.model_validate(payload)
     restored = json.loads(profile.model_dump_json())
-    assert restored["archi"] == "m3"
+    assert restored["nodearch"] == "m3"
     assert restored["mobility"] == {"type": "circuit"}
+    assert "archi" not in restored
+
+
+def test_testbed_manager_profile_round_trip():
+    """A profile as serialized by the testbed manager (M3Profile with the
+    nodearch discriminator) is parsed and re-emitted with the same keys."""
+    import json
+
+    from app.schemas.profile import Profile
+
+    payload = {
+        "nodearch": "m3",
+        "profilename": "p1",
+        "power": "dc",
+        "consumption": {
+            "current": True,
+            "voltage": True,
+            "power": True,
+            "period": 8244,
+            "average": 4,
+        },
+        "radio": {
+            "mode": "sniffer",
+            "channels": [11],
+            "period": None,
+            "num_per_channel": None,
+        },
+    }
+    restored = json.loads(Profile.model_validate(payload).model_dump_json())
+    assert set(restored) == set(payload)
+    assert restored["nodearch"] == "m3"
 
 
 def test_profile_accepts_partial_consumption():
