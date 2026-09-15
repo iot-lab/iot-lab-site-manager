@@ -101,9 +101,9 @@ Optional variables with defaults:
 |----------|---------|-------------|
 | `SSH_PORT` | `2222` | SSH port |
 | `NETWORK_INTERFACE` | `eth0` | Network interface for iptables |
-| `API_PREFIX` | `` | FastAPI `root_path` prefix |
-| `SCRIPT_TOOLS_PATH` | `/usr/local/bin/senslab/` | Path to script tools |
-| `SCRIPT_RUN_PATH` | `/usr/local/senslab/run_script/` | Base path for run_script |
+| `API_PREFIX` | `/eh` | URL prefix the API is served under, like the Java version (the testbed manager must use it in `SITEMANAGER_URLS`) |
+| `SCRIPT_TOOLS_PATH` | `/opt/script_tools/` | Path to script tools |
+| `SCRIPT_RUN_PATH` | `/var/lib/script_tools/` | Base path for run_script |
 
 ## Development
 
