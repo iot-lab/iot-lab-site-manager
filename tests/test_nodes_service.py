@@ -46,9 +46,24 @@ NODES = ["m3-1.site"]
 
 
 def test_start_open_nodes(service, mock_manager, mock_registry):
-    service.start_open_nodes(NODES)
+    mock_manager.start_open_nodes.return_value = _result("m3-1.site", 0)
+    result = service.start_open_nodes(NODES)
     mock_registry.get_wsn_drivers_for.assert_called_once_with(NODES)
     mock_manager.start_open_nodes.assert_called_once()
+    assert result.to_dict() == {0: {"m3-1.site": ""}}
+
+
+def test_nodes_without_driver_are_reported_as_failed(service, mock_manager):
+    """A node the registry does not know must not vanish from the answer."""
+    mock_manager.start_open_nodes.return_value = _result("m3-1.site", 0)
+    result = service.start_open_nodes(["m3-1.site", "m3-2.site"])
+    assert result.to_dict() == {0: {"m3-1.site": ""}, 1: {"m3-2.site": ""}}
+
+
+def test_update_open_nodes_reports_missing_nodes(service, mock_manager):
+    mock_manager.update_open_nodes.return_value = CommandsResult([])
+    result = service.update_open_nodes(["m3-9.site"], b"fw", "fw.elf")
+    assert result.to_dict() == {1: {"m3-9.site": ""}}
 
 
 def test_stop_open_nodes(service, mock_manager):
