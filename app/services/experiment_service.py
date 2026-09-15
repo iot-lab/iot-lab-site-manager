@@ -99,6 +99,13 @@ class ExperimentService:
                 return CommandsResult([CommandResult("unknown", 1)])
 
     def stop_experiment(self, exp_id: int) -> CommandsResult:
+        """Stop an experiment on this site.
+
+        Like the Java service, an error once the experiment description is
+        known is reported as a failed result for every node so the testbed
+        manager epilogue keeps going; only an unknown experiment raises.
+        """
+        exp_site: ExperimentSite | None = None
         try:
             exp_site = self._dao.get_experiment_site(exp_id)
             resources = self._registry.get_drivers_for(exp_site.nodes)
@@ -118,7 +125,9 @@ class ExperimentService:
             return cmd_result
         except Exception:
             logger.exception("stop_experiment failed for exp %d", exp_id)
-            raise
+            if exp_site is None:
+                raise
+            return CommandsResult.failed(set(exp_site.nodes))
         finally:
             try:
                 self._dao.delete_experiment_site_files(exp_id)

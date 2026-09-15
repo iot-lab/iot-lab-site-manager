@@ -111,6 +111,16 @@ def test_stop_experiment_dao_raises(service, mock_dao):
     mock_dao.delete_experiment_site_files.assert_called_once_with(99)
 
 
+def test_stop_experiment_error_after_load_reports_failed_nodes(
+    service, mock_exp_manager, mock_dao, exp_site
+):
+    mock_exp_manager.stop_experiment.side_effect = RuntimeError("gateway down")
+    with patch("app.services.experiment_service.time.sleep"):
+        result = service.stop_experiment(42)
+    assert result.to_dict() == {1: {n: "" for n in exp_site.nodes}}
+    mock_dao.delete_experiment_site_files.assert_called_once_with(42)
+
+
 def test_run_experiment_script_success(service, exp_site):
     assoc = SiteAssociations()
     result = service.run_experiment_script(
