@@ -101,6 +101,7 @@ Optional variables with defaults:
 |----------|---------|-------------|
 | `SSH_PORT` | `2222` | SSH port |
 | `API_PORT` | `8080` | Listening port |
+| `LOG_LEVEL` | `INFO` | Level of the application loggers |
 | `USERS_GID` | `2000` | Numeric gid of the users group (senslab) set on the experiment directories created in the users' homes; numeric so that the container needs no LDAP NSS |
 | `NETWORK_INTERFACE` | `eth0` | Network interface for iptables |
 | `API_PREFIX` | `/eh` | URL prefix the API is served under, like the Java version (the testbed manager must use it in `SITEMANAGER_URLS`) |

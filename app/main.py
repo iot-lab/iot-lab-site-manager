@@ -9,12 +9,12 @@ from app.core.deps import (
     get_experiment_service,
     get_nodes_service,
 )
+from app.core.logging import configure_logging
 from app.managers.nodes_status_manager import NodesStatusManager
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
 settings = get_settings()
+configure_logging(settings.log_level)
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager

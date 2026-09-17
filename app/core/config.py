@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     # Server
     api_port: int = 8080
     api_prefix: str = "/eh"
+    # Level of the application loggers (uvicorn's stay at INFO)
+    log_level: str = "INFO"
 
     # Site identity
     site: str = "localhost"
