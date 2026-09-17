@@ -100,10 +100,54 @@ Optional variables with defaults:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SSH_PORT` | `2222` | SSH port |
+| `API_PORT` | `8080` | Listening port |
+| `USERS_GID` | `2000` | Numeric gid of the users group (senslab) set on the experiment directories created in the users' homes; numeric so that the container needs no LDAP NSS |
 | `NETWORK_INTERFACE` | `eth0` | Network interface for iptables |
 | `API_PREFIX` | `/eh` | URL prefix the API is served under, like the Java version (the testbed manager must use it in `SITEMANAGER_URLS`) |
 | `SCRIPT_TOOLS_PATH` | `/opt/script_tools/` | Path to script tools |
 | `SCRIPT_RUN_PATH` | `/var/lib/script_tools/` | Base path for run_script |
+
+## Deployment
+
+### Docker
+
+The image is published as `fitiotlab/iot-lab-site-manager`. Build and push it
+from a checkout:
+
+```sh
+docker build -t fitiotlab/iot-lab-site-manager:latest .
+docker push fitiotlab/iot-lab-site-manager:latest
+```
+
+Run it with the settings in `.env` (see `.env.example`):
+
+```sh
+cp .env.example .env && $EDITOR .env
+docker compose up -d
+```
+
+The container runs as root: it chowns the experiment directories it creates in
+the users' homes and reads the deployment ssh key. The bind mounts of
+`docker-compose.yml` must match the paths in `.env`:
+
+| Mount | Setting |
+|---|---|
+| `/var/lib/iotlab` | `EXPERIMENTS_HOME_PATH=/var/lib/iotlab/experiments` |
+| `/senslab/users` (users' homes, NFS export of the site) | `USERS_HOME_PATH=/senslab/users/` |
+| `/home/<USER_SSH>/.ssh` (ssh key, read-only) | key path derived from `USER_SSH` |
+
+The API is served under `API_PREFIX` (`/eh`), the prefix the testbed manager
+uses in `SITEMANAGER_URLS` (`<site>:http://<host>:8080/eh/`).
+
+On the IoT-LAB infrastructure the service is deployed by the
+`site/host/configure_site_manager` and `site/host/configure_docker` roles of
+the `iot-lab-install` repository, which render the env file and the compose
+service from the site inventory.
+
+### systemd (bare metal / VM)
+
+`iot-lab-site-manager.service` runs the same command from a virtualenv in
+`/opt/iot-lab-site-manager` with `/etc/iotlab/site-manager.env`.
 
 ## Development
 

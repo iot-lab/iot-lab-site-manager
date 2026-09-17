@@ -1,10 +1,22 @@
 services:
   site-manager:
     build: .
+    image: fitiotlab/iot-lab-site-manager:latest
+    restart: unless-stopped
     ports:
       - "8080:8080"
-    env_file: .env
+    env_file:
+      - .env
     volumes:
-      - /iotlab/experiments:/iotlab/experiments
-      - /iotlab/firmwares:/iotlab/firmwares
-      - /home:/home
+      # Must match EXPERIMENTS_HOME_PATH, USERS_HOME_PATH and the key path
+      # derived from USER_SSH (/home/<USER_SSH>/.ssh/id_rsa) in .env
+      - /iotlab/data/site-manager:/var/lib/iotlab
+      - /iotlab/data/users:/senslab/users
+      - /iotlab/conf/site-manager/ssh:/home/senslabeh/.ssh:ro
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
