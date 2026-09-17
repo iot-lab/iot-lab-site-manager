@@ -121,10 +121,14 @@ def test_create_user_exp_dir_sets_group_and_mode(
         os, "chown", lambda path, uid, gid: chowns.append((path, uid, gid))
     )
     dao.create_user_exp_dir(42, "testuser")
-    base = tmp_path / "users" / "testuser" / ".senslab" / "42"
-    assert (base / "log").stat().st_mode & 0o777 == 0o770
-    assert (str(base / "log"), -1, dao._users_gid) in chowns
-    assert len(chowns) == 5
+    senslab = tmp_path / "users" / "testuser" / ".senslab"
+    base = senslab / "42"
+    # .senslab, the experiment directory and its five subdirectories, so
+    # that run_script can write the script log as the user (Java createDir)
+    for d in (senslab, base, base / "log"):
+        assert d.stat().st_mode & 0o777 == 0o770
+        assert (str(d), -1, dao._users_gid) in chowns
+    assert len(chowns) == 7
 
 
 def test_create_user_exp_dir_survives_chown_failure(

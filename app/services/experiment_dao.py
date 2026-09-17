@@ -47,17 +47,25 @@ class ExperimentDao:
 
     # ---- User experiment directory ----
 
+    def _create_dir(self, dirpath: str) -> None:
+        """Create a directory the user (group senslab) can write into, as the
+        Java createDir did: mode 770, users group."""
+        os.makedirs(dirpath, exist_ok=True)
+        try:
+            os.chmod(dirpath, 0o770)
+            os.chown(dirpath, -1, self._users_gid)
+        except OSError as exc:
+            logger.error("Cannot set permissions on %s: %s", dirpath, exc)
+
     def create_user_exp_dir(self, exp_id: int, user_login: str) -> None:
-        base = self._user_exp_path(user_login, exp_id)
-        for sub in ("event", "sniffer", "consumption", "radio", "log"):
-            dirpath = os.path.join(base, sub)
-            os.makedirs(dirpath, exist_ok=True)
-            try:
-                os.chmod(dirpath, 0o770)
-                os.chown(dirpath, -1, self._users_gid)
-            except OSError as exc:
-                logger.error("Cannot set permissions on %s: %s", dirpath, exc)
         senslab = os.path.join(self._users_home, user_login, ".senslab")
+        base = self._user_exp_path(user_login, exp_id)
+        # .senslab and the experiment directory too: run_script writes the
+        # script log in the latter as the user
+        self._create_dir(senslab)
+        self._create_dir(base)
+        for sub in ("event", "sniffer", "consumption", "radio", "log"):
+            self._create_dir(os.path.join(base, sub))
         last_link = os.path.join(senslab, "last")
         try:
             if os.path.lexists(last_link):
