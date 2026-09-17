@@ -14,6 +14,8 @@ class ScriptRunManager:
     def __init__(self, settings: Settings) -> None:
         self._host_ssh = settings.host_ssh
         self._user_ssh = settings.user_ssh
+        # Users' homes as seen from the frontend, where run_script executes
+        self._users_home = settings.users_home_path.rstrip("/") + "/"
         self._script_run_path = settings.script_run_path
         self._script_tools_path = settings.script_tools_path
         self._script_user_path = self._script_run_path + "script/"
@@ -38,7 +40,8 @@ class ScriptRunManager:
             "GROUP=senslab",
             f"SCRIPT_PATH={self._script_user_path}{exp_id}",
             f"SCRIPT_NAME={script_name}",
-            f"SCRIPT_LOGFILE=/home/{user_login}/.senslab/{exp_id}/run_script.log",
+            "SCRIPT_LOGFILE="
+            f"{self._users_home}{user_login}/.senslab/{exp_id}/run_script.log",
         ]
         if script_config_name:
             lines.append(f"SCRIPT_CONFIG_PATH={self._script_user_path}{exp_id}-config")

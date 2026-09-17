@@ -1,6 +1,5 @@
 import logging
 import os
-import subprocess
 
 from app.core.config import Settings
 from app.schemas.experiment import ExperimentSite, SiteAssociations
@@ -15,6 +14,7 @@ class ExperimentDao:
         self._exp_home = settings.experiments_home_path
         self._users_home = settings.users_home_path
         self._firmwares_path = settings.firmwares_path
+        self._users_gid = settings.users_gid
 
     def _exp_dir(self, exp_id: int) -> str:
         path = os.path.join(self._exp_home, str(exp_id))
@@ -52,8 +52,11 @@ class ExperimentDao:
         for sub in ("event", "sniffer", "consumption", "radio", "log"):
             dirpath = os.path.join(base, sub)
             os.makedirs(dirpath, exist_ok=True)
-            subprocess.run(["chmod", "770", dirpath], check=False)
-            subprocess.run(["chown", ":senslab", dirpath], check=False)
+            try:
+                os.chmod(dirpath, 0o770)
+                os.chown(dirpath, -1, self._users_gid)
+            except OSError as exc:
+                logger.error("Cannot set permissions on %s: %s", dirpath, exc)
         senslab = os.path.join(self._users_home, user_login, ".senslab")
         last_link = os.path.join(senslab, "last")
         try:

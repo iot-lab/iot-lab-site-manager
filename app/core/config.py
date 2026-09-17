@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     tmp_path: str = "tmp"
     users_home_path: str = "/home/"
     firmwares_path: str = "/iotlab/firmwares"
+    # Numeric gid of the users group (senslab) given to the experiment data
+    # directories created in the users' homes. Numeric so that the container
+    # needs no LDAP NSS to resolve it (the Java image used libnss-ldap).
+    users_gid: int = 2000
 
     # Script runner paths on the frontend host
     script_tools_path: str = "/opt/script_tools/"
