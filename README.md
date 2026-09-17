@@ -127,9 +127,13 @@ cp .env.example .env && $EDITOR .env
 docker compose up -d
 ```
 
-The container runs as root: it chowns the experiment directories it creates in
-the users' homes and reads the deployment ssh key. The bind mounts of
-`docker-compose.yml` must match the paths in `.env`:
+The container runs as uid 1000 (`senslabeh` on the sites) with the users group
+(`USERS_GID`) as supplementary group: the gateways write the experiment files
+over NFS squashed to uid 1000, so the experiment directories created by the
+site manager must belong to that uid, and they are given to the users group.
+The ssh key directory and the experiments data directory must therefore be
+owned by uid 1000. The bind mounts of `docker-compose.yml` must match the
+paths in `.env`:
 
 | Mount | Setting |
 |---|---|

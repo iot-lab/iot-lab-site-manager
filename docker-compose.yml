@@ -3,6 +3,12 @@ services:
     build: .
     image: fitiotlab/iot-lab-site-manager:latest
     restart: unless-stopped
+    # The gateways write the experiment files over NFS squashed to uid 1000:
+    # the directories created here must belong to that uid. The users group
+    # (USERS_GID) is added so that they can be given to it.
+    user: "1000:1000"
+    group_add:
+      - "2000"
     ports:
       - "8080:8080"
     env_file:

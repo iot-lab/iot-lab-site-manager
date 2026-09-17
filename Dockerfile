@@ -9,8 +9,8 @@ RUN pip install --no-cache-dir .
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-# Runs as root: the service chowns experiment directories in the users'
-# homes (bind mount) and reads the deployment ssh key.
+# No USER here: the deployment sets the uid the gateways write as over NFS
+# (uid 1000 on the sites, see docker-compose.yml).
 EXPOSE 8080
 
 CMD ["python", "-m", "uvicorn", "app.main:app", \
