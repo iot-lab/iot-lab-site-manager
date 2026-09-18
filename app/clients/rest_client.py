@@ -66,3 +66,27 @@ class RestClient:
         resp = self._client.delete(self._url(path))
         resp.raise_for_status()
         return resp.json()
+
+
+def log_gateway_error(
+    logger: logging.Logger, what: str, node: str, exc: Exception
+) -> None:
+    """Log a failed gateway call in one line when the cause is known.
+
+    A gateway that answered (HTTP status: 404 for a command the node does not
+    support, 500 with the details in its own log) or that could not be
+    reached (connection refused, no route, timeout) is an expected outcome
+    reported as a failed node; only unexpected exceptions get a traceback.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        logger.warning(
+            "%s for %s: gateway answered %d on %s",
+            what,
+            node,
+            exc.response.status_code,
+            exc.request.url,
+        )
+    elif isinstance(exc, httpx.TransportError):
+        logger.warning("%s for %s: %s (%s)", what, node, exc, type(exc).__name__)
+    else:
+        logger.exception("%s failed for %s", what, node)

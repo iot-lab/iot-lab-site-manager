@@ -161,3 +161,64 @@ def test_ssh_exec_sftp(ssh):
         client_inst.close.assert_called_once()
     finally:
         os.unlink(local_path)
+
+
+# ---------------------------------------------------------------------------
+# log_gateway_error
+# ---------------------------------------------------------------------------
+
+
+def _status_error(code, url="http://172.16.10.4:8080/open/stop"):
+    import httpx
+
+    request = httpx.Request("PUT", url)
+    response = httpx.Response(code, request=request)
+    return httpx.HTTPStatusError("boom", request=request, response=response)
+
+
+def test_log_gateway_error_http_status_is_one_warning_line(caplog):
+    import logging
+
+    from app.clients.rest_client import log_gateway_error
+
+    logger = logging.getLogger("test.gateway")
+    with caplog.at_level(logging.WARNING, logger="test.gateway"):
+        log_gateway_error(logger, "PUT open/stop", "rpi-pico-4", _status_error(404))
+    assert len(caplog.records) == 1
+    record = caplog.records[0]
+    assert record.levelno == logging.WARNING
+    assert "gateway answered 404" in record.getMessage()
+    assert "rpi-pico-4" in record.getMessage()
+    assert record.exc_info is None
+
+
+def test_log_gateway_error_transport_error_is_one_warning_line(caplog):
+    import logging
+
+    import httpx
+
+    from app.clients.rest_client import log_gateway_error
+
+    logger = logging.getLogger("test.gateway")
+    with caplog.at_level(logging.WARNING, logger="test.gateway"):
+        log_gateway_error(
+            logger, "start_experiment", "m3-2", httpx.ConnectError("No route to host")
+        )
+    assert len(caplog.records) == 1
+    assert "No route to host" in caplog.records[0].getMessage()
+    assert "ConnectError" in caplog.records[0].getMessage()
+    assert caplog.records[0].exc_info is None
+
+
+def test_log_gateway_error_unexpected_keeps_traceback(caplog):
+    import logging
+
+    from app.clients.rest_client import log_gateway_error
+
+    logger = logging.getLogger("test.gateway")
+    try:
+        raise ValueError("bad json")
+    except ValueError as exc:
+        with caplog.at_level(logging.ERROR, logger="test.gateway"):
+            log_gateway_error(logger, "start_experiment", "m3-2", exc)
+    assert caplog.records[0].exc_info is not None

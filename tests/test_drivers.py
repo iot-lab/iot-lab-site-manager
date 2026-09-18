@@ -895,3 +895,23 @@ def test_custom_get_status_gateway_node_unreachable(custom):
     custom._rest.get.side_effect = OSError(113, "No route to host")
     result = custom.get_status_gateway_node()
     assert result.ret == 0
+
+
+def test_custom_stop_open_node_unsupported_command_is_a_failed_node(custom, caplog):
+    """A gateway answering 404 (node without power control) yields a failed
+    node and a single warning, no traceback."""
+    import logging
+
+    import httpx
+
+    request = httpx.Request("PUT", "http://192.168.1.3:8080/open/stop")
+    custom._rest = MagicMock()
+    custom._rest.put.side_effect = httpx.HTTPStatusError(
+        "404", request=request, response=httpx.Response(404, request=request)
+    )
+    with caplog.at_level(logging.WARNING, logger="app.drivers.custom"):
+        result = custom.stop_open_node()
+    assert result.ret == 1
+    assert len(caplog.records) == 1
+    assert "gateway answered 404" in caplog.records[0].getMessage()
+    assert caplog.records[0].exc_info is None

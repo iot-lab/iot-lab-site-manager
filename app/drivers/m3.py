@@ -1,7 +1,7 @@
 import logging
 import socket
 
-from app.clients.rest_client import RestClient
+from app.clients.rest_client import RestClient, log_gateway_error
 from app.drivers.base import (
     WALLTIME_ADDITIONAL_DELAY,
     WsnDriver,
@@ -72,8 +72,8 @@ class M3Driver(WsnDriver):
         try:
             ret = self._rest.put(path)
             return CommandResult(self._network_address, ret.get("ret", 1))
-        except Exception:
-            logger.exception("PUT %s failed for %s", path, self._network_address)
+        except Exception as exc:
+            log_gateway_error(logger, f"PUT {path}", self._network_address, exc)
             return CommandResult(self._network_address, 1)
 
     def start_experiment(
@@ -99,16 +99,16 @@ class M3Driver(WsnDriver):
             path = f"exp/start/{exp_id}/{exp_site.owner}"
             ret = self._rest.post_multipart(path, files, params)
             return CommandResult(self._network_address, ret.get("ret", 1))
-        except Exception:
-            logger.exception("start_experiment failed for %s", self._network_address)
+        except Exception as exc:
+            log_gateway_error(logger, "start_experiment", self._network_address, exc)
             return CommandResult(self._network_address, 1)
 
     def stop_experiment(self, exp_id: int, exp_site: ExperimentSite) -> CommandResult:
         try:
             ret = self._rest.delete("exp/stop")
             return CommandResult(self._network_address, ret.get("ret", 1))
-        except Exception:
-            logger.exception("stop_experiment failed for %s", self._network_address)
+        except Exception as exc:
+            log_gateway_error(logger, "stop_experiment", self._network_address, exc)
             return CommandResult(self._network_address, 1)
 
     def start_open_node(self) -> CommandResult:
@@ -138,8 +138,8 @@ class M3Driver(WsnDriver):
                 "open/flash", {"firmware": (firmware_name, firmware)}, params
             )
             return CommandResult(self._network_address, ret.get("ret", 1))
-        except Exception:
-            logger.exception("update_open_node failed for %s", self._network_address)
+        except Exception as exc:
+            log_gateway_error(logger, "update_open_node", self._network_address, exc)
             return CommandResult(self._network_address, 1)
 
     def flash_idle_open_node(self) -> CommandResult:
@@ -149,9 +149,9 @@ class M3Driver(WsnDriver):
         try:
             ret = self._rest.post_json("exp/update", "")
             return CommandResult(self._network_address, ret.get("ret", 1))
-        except Exception:
-            logger.exception(
-                "reset_profile_control_node failed for %s", self._network_address
+        except Exception as exc:
+            log_gateway_error(
+                logger, "reset_profile_control_node", self._network_address, exc
             )
             return CommandResult(self._network_address, 1)
 
@@ -159,9 +159,9 @@ class M3Driver(WsnDriver):
         try:
             ret = self._rest.post_json("exp/update", profile.model_dump_json())
             return CommandResult(self._network_address, ret.get("ret", 1))
-        except Exception:
-            logger.exception(
-                "update_profile_control_node failed for %s", self._network_address
+        except Exception as exc:
+            log_gateway_error(
+                logger, "update_profile_control_node", self._network_address, exc
             )
             return CommandResult(self._network_address, 1)
 
@@ -182,7 +182,7 @@ class M3Driver(WsnDriver):
                 # case, so do nothing. Mobile nodes are reported as failed.
                 logger.error("Host unreachable: %s", self._network_address)
                 return CommandResult(self._network_address, 1 if self._mobile else 0)
-            logger.exception(
-                "get_status_gateway_node failed for %s", self._network_address
+            log_gateway_error(
+                logger, "get_status_gateway_node", self._network_address, exc
             )
             return CommandResult(self._network_address, 1)
