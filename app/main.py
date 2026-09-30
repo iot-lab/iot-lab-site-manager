@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.core.access_log import AccessLogMiddleware
 from app.core.config import get_settings
 from app.core.deps import (
     get_driver_registry,
@@ -35,6 +36,8 @@ app = FastAPI(
     root_path=settings.api_prefix,
     lifespan=lifespan,
 )
+
+app.add_middleware(AccessLogMiddleware)
 
 from app.routers import experiments, nodes  # noqa: E402
 
