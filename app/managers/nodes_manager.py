@@ -31,7 +31,7 @@ class NodesManager:
                 results.append(f.result())
             except Exception:
                 addr = futures[f]
-                logger.error("Error in %s for %s", fn_name, addr)
+                logger.exception("Error in %s for %s", fn_name, addr)
                 results.append(CommandResult(addr, 1))
         return CommandsResult(results)
 

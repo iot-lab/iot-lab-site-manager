@@ -104,8 +104,11 @@ def test_check_nodes_status_reports_mismatches(settings, caplog):
     ):
         with caplog.at_level("INFO"):
             manager.check_nodes_status()
-    assert 'Set node state "Alive": m3-1.grenoble.iot-lab.info' in caplog.text
-    assert 'Set node state "Dead": m3-2.grenoble.iot-lab.info' in caplog.text
+    assert "Gateway alive but OAR state Dead: m3-1.grenoble.iot-lab.info" in caplog.text
+    assert "Gateway failed but OAR state Alive: m3-2.grenoble.iot-lab.info" in (
+        caplog.text
+    )
+    assert "3 node(s) checked, 2 mismatch(es)" in caplog.text
     assert "m3-3" not in caplog.text
 
 

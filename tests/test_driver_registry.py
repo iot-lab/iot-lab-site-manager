@@ -274,3 +274,46 @@ def test_load_driver_raises_on_construction_is_skipped(registry, monkeypatch):
     ):
         registry.load()
     assert len(registry.all_drivers()) == 1
+
+
+def test_load_oar_failure_returns_false_and_keeps_drivers(registry, monkeypatch):
+    monkeypatch.setattr("app.drivers.m3.socket.gethostbyname", lambda h: "10.0.0.1")
+    items = [_item("m3-1.grenoble.iot-lab.info", "m3:at86rf231")]
+    with patch(
+        "app.services.driver_registry.httpx.get", return_value=_oar_resources(items)
+    ):
+        assert registry.load() is True
+    with patch(
+        "app.services.driver_registry.httpx.get", side_effect=ConnectionError("down")
+    ):
+        assert registry.load() is False
+    assert len(registry.all_drivers()) == 1
+
+
+def test_load_without_driver_is_an_error(registry, caplog):
+    import logging
+
+    with patch(
+        "app.services.driver_registry.httpx.get", return_value=_oar_resources([])
+    ):
+        with caplog.at_level(logging.ERROR, logger="app.services.driver_registry"):
+            registry.load()
+    assert "No driver loaded" in caplog.text
+
+
+def test_nodes_without_driver_are_warned(registry, monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setattr("app.drivers.m3.socket.gethostbyname", lambda h: "10.0.0.1")
+    items = [_item("m3-1.grenoble.iot-lab.info", "m3:at86rf231")]
+    with patch(
+        "app.services.driver_registry.httpx.get", return_value=_oar_resources(items)
+    ):
+        registry.load()
+    with caplog.at_level(logging.WARNING, logger="app.services.driver_registry"):
+        registry.get_drivers_for(
+            ["m3-1.grenoble.iot-lab.info", "m3-999.grenoble.iot-lab.info"]
+        )
+        registry.get_wsn_drivers_for(["m3-1.grenoble.iot-lab.info"])
+    assert len(caplog.records) == 1
+    assert "['m3-999.grenoble.iot-lab.info']" in caplog.records[0].getMessage()

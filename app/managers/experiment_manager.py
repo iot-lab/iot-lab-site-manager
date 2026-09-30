@@ -54,13 +54,20 @@ class ExperimentManager:
         return CommandsResult.merge(results, set(exp_site.nodes))
 
     def _collect(self, futures: dict, all_nodes: set[str]) -> list[CommandResult]:
-        done, _ = wait(futures, timeout=_POOL_TIMEOUT)
+        done, not_done = wait(futures, timeout=_POOL_TIMEOUT)
+        if not_done:
+            logger.error(
+                "%d node(s) did not answer within %ds, reported failed: %s",
+                len(not_done),
+                _POOL_TIMEOUT,
+                sorted(futures[f] for f in not_done),
+            )
         results: list[CommandResult] = []
         for f in done:
             try:
                 results.append(f.result())
             except Exception:
                 addr = futures[f]
-                logger.error("Error getting result for %s", addr)
+                logger.exception("Error getting result for %s", addr)
                 results.append(CommandResult(addr, 1))
         return results

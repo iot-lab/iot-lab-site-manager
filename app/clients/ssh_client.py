@@ -10,8 +10,9 @@ logger = logging.getLogger(__name__)
 class SshSession:
     """An open SSH connection on which several commands or uploads run."""
 
-    def __init__(self, client: paramiko.SSHClient) -> None:
+    def __init__(self, client: paramiko.SSHClient, host: str = "") -> None:
         self._client = client
+        self._host = host
 
     def exec(self, cmd: str) -> str:
         """Execute a command, return combined stdout+stderr as string."""
@@ -21,7 +22,16 @@ class SshSession:
         result = err_lines + out_lines
         exit_status = stdout.channel.recv_exit_status()
         if exit_status != 0:
-            logger.info("SSH error (%s): %s", cmd, result)
+            # The callers go on (like the Java service did): this line is
+            # the only trace of a failed firewall, distribution or script
+            # command, so it names the host, the exit status and stderr.
+            logger.warning(
+                "SSH command failed on %s (exit %d): %s: %s",
+                self._host,
+                exit_status,
+                cmd,
+                err_lines or out_lines,
+            )
         return str(result)
 
     def sftp(
@@ -65,7 +75,7 @@ class SshClient:
         """Open one connection for several commands or uploads."""
         client = self._connect(host)
         try:
-            yield SshSession(client)
+            yield SshSession(client, host)
         finally:
             client.close()
 

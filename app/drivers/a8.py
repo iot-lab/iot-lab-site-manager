@@ -120,25 +120,25 @@ class A8Driver(WsnDriver):
         return self._put("open/stop")
 
     def reset_open_node(self) -> CommandResult:
-        logger.info("reset_open_node not implemented for A8")
+        logger.debug("reset_open_node not implemented for A8")
         return CommandResult(self._network_address, 0)
 
     def debug_start_open_node(self) -> CommandResult:
-        logger.info("debug_start_open_node not implemented for A8")
+        logger.debug("debug_start_open_node not implemented for A8")
         return CommandResult(self._network_address, 0)
 
     def debug_stop_open_node(self) -> CommandResult:
-        logger.info("debug_stop_open_node not implemented for A8")
+        logger.debug("debug_stop_open_node not implemented for A8")
         return CommandResult(self._network_address, 0)
 
     def update_open_node(
         self, firmware: bytes, firmware_name: str, binary: bool = False, offset: int = 0
     ) -> CommandResult:
-        logger.info("update_open_node not implemented for A8")
+        logger.debug("update_open_node not implemented for A8")
         return CommandResult(self._network_address, 0)
 
     def flash_idle_open_node(self) -> CommandResult:
-        logger.info("flash_idle_open_node not implemented for A8")
+        logger.debug("flash_idle_open_node not implemented for A8")
         return CommandResult(self._network_address, 0)
 
     def reset_profile_control_node(self) -> CommandResult:
@@ -162,11 +162,11 @@ class A8Driver(WsnDriver):
             return CommandResult(self._network_address, 1)
 
     def reset_control_node(self) -> CommandResult:
-        logger.info("reset_control_node not implemented for A8")
+        logger.debug("reset_control_node not implemented for A8")
         return CommandResult(self._network_address, 0)
 
     def update_control_node(self, firmware: bytes, firmware_name: str) -> CommandResult:
-        logger.info("update_control_node not implemented for A8")
+        logger.debug("update_control_node not implemented for A8")
         return CommandResult(self._network_address, 0)
 
     def get_status_gateway_node(self) -> CommandResult:
@@ -176,7 +176,7 @@ class A8Driver(WsnDriver):
         except Exception as exc:
             if is_host_unreachable(exc):
                 # The OAR ping checker detects unreachable hosts itself
-                logger.error("Host unreachable: %s", self._network_address)
+                logger.warning("Host unreachable: %s", self._network_address)
                 return CommandResult(self._network_address, 0)
             log_gateway_error(
                 logger, "get_status_gateway_node", self._network_address, exc

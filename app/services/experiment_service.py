@@ -57,6 +57,16 @@ class ExperimentService:
             self._dao.create_user_exp_dir(exp_id, exp_site.owner)
 
             resources = self._registry.get_drivers_for(exp_site.nodes)
+            logger.info(
+                "Start experiment %d (%s): %d node(s), %d with a driver, "
+                "%d file(s), %d profile(s)",
+                exp_id,
+                exp_site.owner,
+                len(exp_site.nodes),
+                len(resources),
+                len(firmware_files),
+                len(exp_site.profiles or {}),
+            )
 
             # Build exp_files table: (type, name) → bytes
             exp_files: dict[tuple[str, str], bytes] = {}
@@ -132,7 +142,9 @@ class ExperimentService:
             try:
                 self._dao.delete_experiment_site_files(exp_id)
             except Exception:
-                logger.error("Could not delete experiment site files for %d", exp_id)
+                logger.exception(
+                    "Could not delete experiment site files for %d", exp_id
+                )
 
     def run_experiment_script(
         self,

@@ -169,7 +169,7 @@ class M3Driver(WsnDriver):
         return self._put("control/reset")
 
     def update_control_node(self, firmware: bytes, firmware_name: str) -> CommandResult:
-        logger.info("update_control_node not implemented for M3")
+        logger.debug("update_control_node not implemented for M3")
         return CommandResult(self._network_address, 0)
 
     def get_status_gateway_node(self) -> CommandResult:
@@ -180,7 +180,7 @@ class M3Driver(WsnDriver):
             if is_host_unreachable(exc):
                 # Fixed node unreachable: the OAR ping checker detects this
                 # case, so do nothing. Mobile nodes are reported as failed.
-                logger.error("Host unreachable: %s", self._network_address)
+                logger.warning("Host unreachable: %s", self._network_address)
                 return CommandResult(self._network_address, 1 if self._mobile else 0)
             log_gateway_error(
                 logger, "get_status_gateway_node", self._network_address, exc

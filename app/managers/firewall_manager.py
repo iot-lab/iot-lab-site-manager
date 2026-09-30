@@ -83,4 +83,4 @@ class FirewallManager:
         try:
             self._ssh.exec_ssh(self._host_ssh, "/etc/init.d/iptables restart")
         except Exception:
-            logger.error("iptables restart error")
+            logger.exception("iptables restart error on %s", self._host_ssh)

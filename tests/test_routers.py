@@ -387,3 +387,10 @@ def test_update_nodes_properties(client, mock_registry):
     resp = client.put("/nodes")
     assert resp.status_code == 200
     mock_registry.load.assert_called_once()
+
+
+def test_update_nodes_properties_failure_is_a_failed_site(client, mock_registry):
+    mock_registry.load.return_value = False
+    resp = client.put("/nodes")
+    assert resp.status_code == 200
+    assert list(resp.json()) == ["1"]

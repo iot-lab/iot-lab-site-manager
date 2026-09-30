@@ -171,7 +171,7 @@ class CustomDriver(WsnDriver):
         return self._put("control/reset")
 
     def update_control_node(self, firmware: bytes, firmware_name: str) -> CommandResult:
-        logger.info("update_control_node not implemented for Custom")
+        logger.debug("update_control_node not implemented for Custom")
         return CommandResult(self._network_address, 0)
 
     def get_status_gateway_node(self) -> CommandResult:
@@ -181,7 +181,7 @@ class CustomDriver(WsnDriver):
         except Exception as exc:
             if is_host_unreachable(exc):
                 # The OAR ping checker detects unreachable hosts itself
-                logger.error("Host unreachable: %s", self._network_address)
+                logger.warning("Host unreachable: %s", self._network_address)
                 return CommandResult(self._network_address, 0)
             log_gateway_error(
                 logger, "get_status_gateway_node", self._network_address, exc

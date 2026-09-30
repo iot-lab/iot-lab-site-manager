@@ -70,17 +70,31 @@ class NodesStatusManager:
         }
 
     def check_nodes_status(self) -> None:
-        logger.info("Nodes status manager starting")
+        logger.info("Nodes status check starting")
         nodes_state = self._get_nodes_state()
         if not nodes_state:
+            logger.warning(
+                "Nodes status check skipped: no OAR state for %s", self._site
+            )
             return
+        checked = 0
+        mismatches = 0
         for driver in self._registry.all_drivers():
             if not isinstance(driver, WsnDriver):
                 continue
+            checked += 1
             address = driver.network_address
             ret = driver.get_status_gateway_node().ret
             state = nodes_state.get(address)
+            # Reported only, the OAR state is left unchanged
             if ret == 0 and state == "Dead":
-                logger.info('Set node state "Alive": %s', address)
+                mismatches += 1
+                logger.warning("Gateway alive but OAR state Dead: %s", address)
             elif ret == 1 and state == "Alive":
-                logger.info('Set node state "Dead": %s', address)
+                mismatches += 1
+                logger.warning("Gateway failed but OAR state Alive: %s", address)
+        logger.info(
+            "Nodes status check done: %d node(s) checked, %d mismatch(es)",
+            checked,
+            mismatches,
+        )

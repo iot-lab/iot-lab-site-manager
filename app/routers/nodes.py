@@ -141,7 +141,7 @@ async def _send_node_command(request: Request, service: NodesService) -> dict:
         raise HTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Unknown nodes command"
         )
-    logger.info("Nodes %s: %s", cmd, nodes)
+    logger.info("Nodes %s: %d node(s)", cmd, len(nodes))
     result = await run_in_threadpool(getattr(service, method_name), nodes)
     logger.info("Nodes %s results: %s", cmd, result.to_dict())
     return _cmd_response(result)
@@ -175,8 +175,15 @@ async def update_nodes_properties(
     settings: Annotated[Settings, Depends(get_settings)],
     registry: Annotated[DriverRegistry, Depends(get_driver_registry)],
 ) -> dict:
-    """Trigger a reload of driver instances from the OAR resource API."""
-    await run_in_threadpool(registry.load)
+    """Trigger a reload of driver instances from the OAR resource API.
+
+    A failed reload (OAR unreachable) keeps the current drivers and is
+    answered as a failed site, so that the caller sees it.
+    """
+    loaded = await run_in_threadpool(registry.load)
     site_fqdn = f"{settings.site}.{settings.dns_domain}"
+    if not loaded:
+        logger.error("Nodes properties update failed: %s", site_fqdn)
+        return {1: {site_fqdn: "Failed to load resources from OAR API"}}
     logger.info("Nodes properties update: %s", site_fqdn)
     return {0: {site_fqdn: ""}}

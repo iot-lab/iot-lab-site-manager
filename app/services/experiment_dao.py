@@ -71,9 +71,12 @@ class ExperimentDao:
             if os.path.lexists(last_link):
                 os.unlink(last_link)
             os.symlink(str(exp_id), last_link)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - not needed to run the experiment
             logger.error(
-                "Could not create 'last' symlink for %s exp %d", user_login, exp_id
+                "Could not create 'last' symlink for %s exp %d: %s",
+                user_login,
+                exp_id,
+                exc,
             )
 
     # ---- Firmware / profile bytes from multipart ----

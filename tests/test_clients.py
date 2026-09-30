@@ -119,9 +119,12 @@ def test_ssh_exec_logs_on_nonzero(ssh, caplog):
 
     with patch("app.clients.ssh_client.paramiko") as mock_para:
         _mock_ssh_connect(mock_para, stderr_lines=["error"], exit_code=1)
-        with caplog.at_level(logging.INFO, logger="app.clients.ssh_client"):
+        with caplog.at_level(logging.WARNING, logger="app.clients.ssh_client"):
             ssh.exec_ssh("myhost", "bad-cmd")
-    assert any("SSH error" in r.message for r in caplog.records)
+    message = caplog.records[0].getMessage()
+    assert caplog.records[0].levelno == logging.WARNING
+    assert "failed on myhost (exit 1): bad-cmd" in message
+    assert "err: error" in message
 
 
 def test_ssh_session_reuses_one_connection(ssh):

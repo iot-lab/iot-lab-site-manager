@@ -39,16 +39,23 @@ class DriverRegistry:
         self._site = settings.site
         self._drivers: dict[str, ResourceDriver] = {}
 
-    def load(self) -> None:
-        """Fetch resources from OAR API and rebuild the driver map."""
+    def load(self) -> bool:
+        """Fetch resources from OAR API and rebuild the driver map.
+
+        Returns False, keeping the current drivers, when OAR could not be
+        queried.
+        """
         try:
             url = f"{self._oar_api_url}/resources/full.json"
             resp = httpx.get(url, params={"limit": _OAR_LIMIT_SIZE}, timeout=10)
             resp.raise_for_status()
             resources = resp.json().get("items", [])
         except Exception:
-            logger.exception("Failed to load resources from OAR API")
-            return
+            logger.exception(
+                "Failed to load resources from OAR API, keeping %d driver(s)",
+                len(self._drivers),
+            )
+            return False
 
         # Like the Java factory, only production resources of this site
         # get a driver instance
@@ -65,7 +72,17 @@ class DriverRegistry:
                     new_drivers[addr] = driver
 
         self._drivers = new_drivers
-        logger.info("DriverRegistry loaded %d drivers", len(self._drivers))
+        logger.info(
+            "DriverRegistry loaded %d drivers out of %d production resource(s) of %s",
+            len(self._drivers),
+            len(eligible),
+            self._site,
+        )
+        if not self._drivers:
+            logger.error(
+                "No driver loaded for %s: every node command will fail", self._site
+            )
+        return True
 
     def _build_driver(self, res: dict) -> tuple[str, ResourceDriver | None]:
         addr = res.get("network_address", "")
@@ -101,10 +118,23 @@ class DriverRegistry:
             return CustomDriver(network_address, radio_type, mobile, camera)
         return None
 
+    def _warn_unknown(self, network_addresses: list[str]) -> None:
+        """Nodes without a driver are reported failed: tell why."""
+        unknown = sorted(a for a in network_addresses if a not in self._drivers)
+        if unknown:
+            logger.warning(
+                "No driver for %d node(s) (not in production or not on %s): %s",
+                len(unknown),
+                self._site,
+                unknown,
+            )
+
     def get_drivers_for(self, network_addresses: list[str]) -> list[ResourceDriver]:
+        self._warn_unknown(network_addresses)
         return [self._drivers[a] for a in network_addresses if a in self._drivers]
 
     def get_wsn_drivers_for(self, network_addresses: list[str]) -> list[WsnDriver]:
+        self._warn_unknown(network_addresses)
         return [
             d
             for a in network_addresses
