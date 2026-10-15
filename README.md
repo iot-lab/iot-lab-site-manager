@@ -94,6 +94,7 @@ variables:
 | `HOST_POWER` | Site host of the power command of the Jetson nodes (`cycle <node>`, forced command of the key), empty: none |
 | `POWER_SSH_USER`, `POWER_SSH_PORT` | Account and ssh port of the power command (`root`, `2222`) |
 | `POWER_BOOT_TIMEOUT` | Seconds to wait for a Jetson node to answer after its power cycle at the stop (`240`) |
+| `POWER_BOOT_DELAY` | Seconds without any packet to a Jetson node after its power cycle, before waiting for it (`150`): packets received while U-Boot hands over to Linux may hang its boot |
 | `EXPERIMENTS_HOME_PATH` | Path for experiment state files |
 | `USERS_HOME_PATH` | Path for user home directories |
 | `FIRMWARES_PATH` | Path for firmware storage |

@@ -19,15 +19,26 @@ class PowerClient:
         self._host = host
         self._ssh = SshClient(user, private_key_path, port)
 
+    def run(self, action: str, network_address: str) -> tuple[int, str]:
+        """Power a node on, off or cycle it, return the exit status and the
+        output."""
+        if action not in ("on", "off", "cycle"):
+            raise ValueError(f"invalid power action: {action!r}")
+        node = network_address.split(".")[0]
+        return self._ssh.exec_ssh_status(self._host, f"{action} {node}")
+
     def cycle(self, network_address: str) -> tuple[int, str]:
         """Power cycle a node, return the exit status and the output."""
-        node = network_address.split(".")[0]
-        return self._ssh.exec_ssh_status(self._host, f"cycle {node}")
+        return self.run("cycle", network_address)
 
 
-def wait_node_up(ip_address: str, timeout: int) -> bool:
-    """Wait for the ssh port of a node to accept connections."""
+def wait_node_up(ip_address: str, timeout: int, delay: int = 0) -> bool:
+    """Wait for the ssh port of a node to accept connections, within timeout
+    seconds. Nothing is sent to the node during the first delay seconds:
+    packets received while it hands over from U-Boot to Linux may hang the
+    Jetson boot (its network card still writes into the U-Boot buffers)."""
     deadline = time.monotonic() + timeout
+    time.sleep(min(delay, timeout))
     while True:
         try:
             with socket.create_connection(

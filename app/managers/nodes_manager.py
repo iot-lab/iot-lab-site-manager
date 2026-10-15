@@ -1,7 +1,7 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from app.drivers.base import WsnDriver
+from app.drivers.base import PoweredDriver, WsnDriver
 from app.schemas.profile import Profile
 from app.schemas.result import CommandResult, CommandsResult
 
@@ -19,7 +19,9 @@ class NodesManager:
     def shutdown(self) -> None:
         self._pool.shutdown(wait=False)
 
-    def _run(self, resources: list[WsnDriver], fn_name: str, *args) -> CommandsResult:
+    def _run(
+        self, resources: list[WsnDriver] | list[PoweredDriver], fn_name: str, *args
+    ) -> CommandsResult:
         futures = {
             self._pool.submit(getattr(r, fn_name), *args): r.network_address
             for r in resources
@@ -43,6 +45,15 @@ class NodesManager:
 
     def reset_open_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
         return self._run(resources, "reset_open_node")
+
+    def power_on_nodes(self, resources: list[PoweredDriver]) -> CommandsResult:
+        return self._run(resources, "power_on")
+
+    def power_off_nodes(self, resources: list[PoweredDriver]) -> CommandsResult:
+        return self._run(resources, "power_off")
+
+    def power_cycle_nodes(self, resources: list[PoweredDriver]) -> CommandsResult:
+        return self._run(resources, "power_cycle")
 
     def debug_start_open_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
         return self._run(resources, "debug_start_open_node")

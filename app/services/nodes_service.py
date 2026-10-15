@@ -28,26 +28,51 @@ class NodesService:
         """
         return CommandsResult.merge(result.results, set(network_addresses))
 
+    @staticmethod
+    def _with_powered(
+        result: CommandsResult, powered: CommandsResult
+    ) -> CommandsResult:
+        """Results of the gateways and of the nodes powered by a PoE port"""
+        return CommandsResult(result.results + powered.results)
+
+    # start, stop and reset of the open nodes: through the gateway (REST
+    # API) for the nodes behind one, through the power command of the site
+    # host (PoE port of the switch) for the nodes without gateway (Jetson)
     def start_open_nodes(self, network_addresses: list[str]) -> CommandsResult:
         return self._merge(
-            self._manager.start_open_nodes(
-                self._registry.get_wsn_drivers_for(network_addresses)
+            self._with_powered(
+                self._manager.start_open_nodes(
+                    self._registry.get_wsn_drivers_for(network_addresses)
+                ),
+                self._manager.power_on_nodes(
+                    self._registry.get_powered_drivers_for(network_addresses)
+                ),
             ),
             network_addresses,
         )
 
     def stop_open_nodes(self, network_addresses: list[str]) -> CommandsResult:
         return self._merge(
-            self._manager.stop_open_nodes(
-                self._registry.get_wsn_drivers_for(network_addresses)
+            self._with_powered(
+                self._manager.stop_open_nodes(
+                    self._registry.get_wsn_drivers_for(network_addresses)
+                ),
+                self._manager.power_off_nodes(
+                    self._registry.get_powered_drivers_for(network_addresses)
+                ),
             ),
             network_addresses,
         )
 
     def reset_open_nodes(self, network_addresses: list[str]) -> CommandsResult:
         return self._merge(
-            self._manager.reset_open_nodes(
-                self._registry.get_wsn_drivers_for(network_addresses)
+            self._with_powered(
+                self._manager.reset_open_nodes(
+                    self._registry.get_wsn_drivers_for(network_addresses)
+                ),
+                self._manager.power_cycle_nodes(
+                    self._registry.get_powered_drivers_for(network_addresses)
+                ),
             ),
             network_addresses,
         )

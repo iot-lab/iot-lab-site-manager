@@ -76,11 +76,22 @@ class LinuxNodeDriver(ABC):
 
 class PoweredDriver(ABC):
     """Node powered directly by a PoE port of the switch (no gateway): power
-    cycled by the site manager to boot its new root filesystem."""
+    cycled by the site manager to boot its new root filesystem, powered on,
+    off or reset by the start, stop and reset commands of the users."""
 
     @abstractmethod
     def power_cycle(self, wait: bool = False) -> CommandResult:
         """Power cycle the node, wait for it to answer with wait."""
+        ...
+
+    @abstractmethod
+    def power_on(self) -> CommandResult:
+        """Power the node on."""
+        ...
+
+    @abstractmethod
+    def power_off(self) -> CommandResult:
+        """Power the node off."""
         ...
 
 

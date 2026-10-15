@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # Seconds to wait for a node to answer (ssh) after its power cycle at
     # the end of an experiment, within the OAR epilogue timeout (480s)
     power_boot_timeout: int = 240
+    # Seconds without any packet to the node after its power cycle, before
+    # waiting for it: packets received while U-Boot hands over to Linux may
+    # hang the Jetson boot. The kernel alone takes about 90s to load (TFTP).
+    power_boot_delay: int = 150
 
     # Network interface for iptables OUTPUT rules
     network_interface: str = "eth0"

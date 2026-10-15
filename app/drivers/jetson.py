@@ -28,12 +28,14 @@ class JetsonDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
         power: PowerClient | None,
         radio_type: str = "",
         boot_timeout: int = 240,
+        boot_delay: int = 150,
     ) -> None:
         self._network_address = network_address
         # The GPU architecture (archi jetson-nano:maxwell), unused
         self._radio_type = radio_type
         self._power = power
         self._boot_timeout = boot_timeout
+        self._boot_delay = boot_delay
         self._node_ip = self._resolve(network_address)
 
     @staticmethod
@@ -82,24 +84,40 @@ class JetsonDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
         # node after it
         return CommandResult(self._network_address, 0)
 
-    def power_cycle(self, wait: bool = False) -> CommandResult:
+    def _power_command(self, action: str) -> CommandResult:
+        """Run the power command of the site host for the node."""
         if self._power is None:
             logger.error("No power command (HOST_POWER) for %s", self._network_address)
             return CommandResult(self._network_address, 1)
         try:
-            status, output = self._power.cycle(self._network_address)
+            status, output = self._power.run(action, self._network_address)
         except Exception:
-            logger.exception("Power cycle of %s failed", self._network_address)
+            logger.exception("Power %s of %s failed", action, self._network_address)
             return CommandResult(self._network_address, 1)
         if status != 0:
             logger.error(
-                "Power cycle of %s failed (exit %d): %s",
+                "Power %s of %s failed (exit %d): %s",
+                action,
                 self._network_address,
                 status,
                 output,
             )
             return CommandResult(self._network_address, 1)
-        if wait and not wait_node_up(self._node_ip, self._boot_timeout):
+        return CommandResult(self._network_address, 0)
+
+    def power_on(self) -> CommandResult:
+        return self._power_command("on")
+
+    def power_off(self) -> CommandResult:
+        return self._power_command("off")
+
+    def power_cycle(self, wait: bool = False) -> CommandResult:
+        result = self._power_command("cycle")
+        if result.ret != 0:
+            return result
+        if wait and not wait_node_up(
+            self._node_ip, self._boot_timeout, self._boot_delay
+        ):
             logger.error(
                 "%s not up %ds after its power cycle",
                 self._network_address,

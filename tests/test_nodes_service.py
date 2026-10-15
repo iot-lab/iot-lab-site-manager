@@ -17,6 +17,7 @@ def _result(addr="m3-1", ret=0):
 def mock_registry():
     r = MagicMock(spec=DriverRegistry)
     r.get_wsn_drivers_for.return_value = []
+    r.get_powered_drivers_for.return_value = []
     return r
 
 
@@ -34,6 +35,9 @@ def mock_manager():
     m.update_profile_control_nodes.return_value = _result()
     m.reset_control_nodes.return_value = _result()
     m.update_control_nodes.return_value = _result()
+    m.power_on_nodes.return_value = CommandsResult([])
+    m.power_off_nodes.return_value = CommandsResult([])
+    m.power_cycle_nodes.return_value = CommandsResult([])
     return m
 
 

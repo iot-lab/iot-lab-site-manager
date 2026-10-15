@@ -6,7 +6,7 @@ import httpx
 from app.clients.power_client import PowerClient
 from app.core.config import Settings
 from app.drivers.a8 import A8Driver
-from app.drivers.base import ResourceDriver, WsnDriver
+from app.drivers.base import PoweredDriver, ResourceDriver, WsnDriver
 from app.drivers.custom import CustomDriver
 from app.drivers.jetson import JetsonDriver
 from app.drivers.m3 import M3Driver
@@ -52,6 +52,7 @@ class DriverRegistry:
             else None
         )
         self._power_boot_timeout = settings.power_boot_timeout
+        self._power_boot_delay = settings.power_boot_delay
 
     def load(self) -> bool:
         """Fetch resources from OAR API and rebuild the driver map.
@@ -129,7 +130,11 @@ class DriverRegistry:
         # NVIDIA Jetson boards (jetson-nano:<GPU>), no gateway
         if base.startswith("jetson-"):
             return JetsonDriver(
-                network_address, self._power, radio_type, self._power_boot_timeout
+                network_address,
+                self._power,
+                radio_type,
+                self._power_boot_timeout,
+                self._power_boot_delay,
             )
         # Like the Java factory, any other archi (custom, des, rtl-sdr,
         # lora-gw, unknown boards) gets a custom driver
@@ -160,6 +165,18 @@ class DriverRegistry:
             if a in self._drivers
             for d in [self._drivers[a]]
             if isinstance(d, WsnDriver)
+        ]
+
+    def get_powered_drivers_for(
+        self, network_addresses: list[str]
+    ) -> list[PoweredDriver]:
+        """Drivers of the nodes powered directly by a PoE port (Jetson)"""
+        return [
+            d
+            for a in network_addresses
+            if a in self._drivers
+            for d in [self._drivers[a]]
+            if isinstance(d, PoweredDriver)
         ]
 
     def all_drivers(self) -> list[ResourceDriver]:

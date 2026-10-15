@@ -50,7 +50,7 @@ def _driver(power, boot_timeout=240):
 
 def _power(status=0):
     power = MagicMock(spec=PowerClient)
-    power.cycle.return_value = (status, "output")
+    power.run.return_value = (status, "output")
     return power
 
 
@@ -75,20 +75,20 @@ def test_start_power_cycles_without_wait(resolve):
     with patch("app.drivers.jetson.wait_node_up") as wait:
         result = driver.start_experiment(1, MagicMock(spec=ExperimentSite), {})
     assert result == CommandResult(NODE, 0)
-    power.cycle.assert_called_once_with(NODE)
+    power.run.assert_called_once_with("cycle", NODE)
     wait.assert_not_called()
 
 
 def test_stop_does_nothing_on_the_node(resolve):
     power = _power()
     assert _driver(power).stop_experiment(1, MagicMock()) == CommandResult(NODE, 0)
-    power.cycle.assert_not_called()
+    power.run.assert_not_called()
 
 
 def test_power_cycle_wait(resolve):
     with patch("app.drivers.jetson.wait_node_up", return_value=True) as wait:
         assert _driver(_power(), 120).power_cycle(wait=True).ret == 0
-    wait.assert_called_once_with(NODE_IP, 120)
+    wait.assert_called_once_with(NODE_IP, 120, 150)
 
 
 def test_power_cycle_node_not_up(resolve):
@@ -103,7 +103,7 @@ def test_power_cycle_command_failure(resolve, status):
 
 def test_power_cycle_ssh_error(resolve):
     power = _power()
-    power.cycle.side_effect = OSError("no route to host")
+    power.run.side_effect = OSError("no route to host")
     assert _driver(power).power_cycle().ret == 1
 
 
@@ -180,7 +180,7 @@ def _service(settings, resources, linux):
 def test_stop_power_cycles_after_teardown(settings, resolve):
     calls = []
     power = _power()
-    power.cycle.side_effect = lambda addr: calls.append("cycle") or (0, "")
+    power.run.side_effect = lambda action, addr: calls.append(action) or (0, "")
     linux = MagicMock(spec=LinuxDistributionManager)
     linux.teardown.side_effect = lambda *args: calls.append("teardown")
     service = _service(settings, [_driver(power)], linux)
@@ -245,3 +245,64 @@ def test_wait_node_up_timeout(monkeypatch):
     monkeypatch.setattr(power_client.time, "sleep", lambda s: None)
     monkeypatch.setattr(power_client.time, "monotonic", lambda: next(clock))
     assert not wait_node_up(NODE_IP, 30)
+
+
+# ---------------------------------------------------------------------------
+# Start, stop and reset commands of the users: power on, off and cycle
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "method,action",
+    [("power_on", "on"), ("power_off", "off"), ("power_cycle", "cycle")],
+)
+def test_power_commands(resolve, method, action):
+    power = _power()
+    assert getattr(_driver(power), method)() == CommandResult(NODE, 0)
+    power.run.assert_called_once_with(action, NODE)
+
+
+def test_nodes_service_powers_jetson(settings, resolve):
+    from app.managers.nodes_manager import NodesManager
+    from app.services.nodes_service import NodesService
+
+    power = _power()
+    registry = MagicMock(spec=DriverRegistry)
+    registry.get_wsn_drivers_for.return_value = []
+    registry.get_powered_drivers_for.return_value = [_driver(power)]
+    manager = NodesManager()
+    try:
+        service = NodesService(manager, registry)
+        assert service.stop_open_nodes([NODE]).to_dict() == {0: {NODE: ""}}
+        assert service.start_open_nodes([NODE]).to_dict() == {0: {NODE: ""}}
+        assert service.reset_open_nodes([NODE]).to_dict() == {0: {NODE: ""}}
+    finally:
+        manager.shutdown()
+    assert [c.args[0] for c in power.run.call_args_list] == ["off", "on", "cycle"]
+
+
+def test_power_client_run():
+    with patch("app.clients.power_client.SshClient") as ssh:
+        ssh.return_value.exec_ssh_status.return_value = (0, "")
+        client = PowerClient("192.168.14.223", "root", "/key", 2222)
+        client.run("off", NODE)
+        with pytest.raises(ValueError):
+            client.run("reboot; rm", NODE)
+    ssh.return_value.exec_ssh_status.assert_called_once_with(
+        "192.168.14.223", "off jetson-nano-1"
+    )
+
+
+def test_wait_node_up_quiet_delay(monkeypatch):
+    """Nothing is sent to the node during the delay"""
+    events = []
+    monkeypatch.setattr(
+        power_client.time, "sleep", lambda s: events.append(("sleep", s))
+    )
+    monkeypatch.setattr(
+        power_client.socket,
+        "create_connection",
+        lambda address, timeout: events.append(("connect", address)) or MagicMock(),
+    )
+    assert wait_node_up(NODE_IP, 400, 150)
+    assert events == [("sleep", 150), ("connect", (NODE_IP, 22))]
