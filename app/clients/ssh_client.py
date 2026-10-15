@@ -16,6 +16,11 @@ class SshSession:
 
     def exec(self, cmd: str) -> str:
         """Execute a command, return combined stdout+stderr as string."""
+        return self.run(cmd)[1]
+
+    def run(self, cmd: str) -> tuple[int, str]:
+        """Execute a command, return its exit status and combined
+        stdout+stderr as string."""
         _, stdout, stderr = self._client.exec_command(cmd)
         out_lines = [f"input: {ln.rstrip()}" for ln in stdout.readlines()]
         err_lines = [f"err: {ln.rstrip()}" for ln in stderr.readlines()]
@@ -32,7 +37,7 @@ class SshSession:
                 cmd,
                 err_lines or out_lines,
             )
-        return str(result)
+        return exit_status, str(result)
 
     def sftp(
         self,
@@ -83,6 +88,11 @@ class SshClient:
         """Execute a single command via SSH."""
         with self.session(host) as session:
             return session.exec(cmd)
+
+    def exec_ssh_status(self, host: str, cmd: str) -> tuple[int, str]:
+        """Execute a single command via SSH, return its exit status too."""
+        with self.session(host) as session:
+            return session.run(cmd)
 
     def exec_sftp(
         self,

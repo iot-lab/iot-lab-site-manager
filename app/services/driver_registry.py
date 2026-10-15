@@ -3,10 +3,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
+from app.clients.power_client import PowerClient
 from app.core.config import Settings
 from app.drivers.a8 import A8Driver
 from app.drivers.base import ResourceDriver, WsnDriver
 from app.drivers.custom import CustomDriver
+from app.drivers.jetson import JetsonDriver
 from app.drivers.m3 import M3Driver
 from app.drivers.nodecustom import NodeCustomDriver
 
@@ -38,6 +40,18 @@ class DriverRegistry:
         self._oar_api_url = settings.oar_api_url.rstrip("/")
         self._site = settings.site
         self._drivers: dict[str, ResourceDriver] = {}
+        # Power command of the nodes not behind a gateway (Jetson)
+        self._power = (
+            PowerClient(
+                settings.host_power,
+                settings.power_ssh_user,
+                settings.ssh_private_key_path,
+                settings.power_ssh_port,
+            )
+            if settings.host_power
+            else None
+        )
+        self._power_boot_timeout = settings.power_boot_timeout
 
     def load(self) -> bool:
         """Fetch resources from OAR API and rebuild the driver map.
@@ -112,6 +126,11 @@ class DriverRegistry:
             return A8Driver(network_address, radio_type, mobile)
         if base == "rpi3":
             return NodeCustomDriver(network_address, radio_type, mobile, base)
+        # NVIDIA Jetson boards (jetson-nano:<GPU>), no gateway
+        if base.startswith("jetson-"):
+            return JetsonDriver(
+                network_address, self._power, radio_type, self._power_boot_timeout
+            )
         # Like the Java factory, any other archi (custom, des, rtl-sdr,
         # lora-gw, unknown boards) gets a custom driver
         if network_address:

@@ -4,6 +4,7 @@ import socket
 from app.clients.rest_client import RestClient, log_gateway_error
 from app.drivers.base import (
     WALLTIME_ADDITIONAL_DELAY,
+    LinuxNodeDriver,
     WsnDriver,
     is_host_unreachable,
 )
@@ -21,7 +22,7 @@ _LINUX_SCRIPT_DIR = "/iotlab/images/start_stop_experiment/"
 _LINUX_SCRIPT_PATH = _LINUX_SCRIPT_DIR + "{action}.py"
 
 
-class A8Driver(WsnDriver):
+class A8Driver(WsnDriver, LinuxNodeDriver):
     """Driver for A8 ARM nodes running a Linux image."""
 
     def __init__(

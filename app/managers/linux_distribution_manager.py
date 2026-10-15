@@ -3,14 +3,14 @@ from collections import defaultdict
 
 from app.clients.ssh_client import SshClient
 from app.core.config import Settings
-from app.drivers.a8 import A8Driver
-from app.drivers.base import ResourceDriver
+from app.drivers.base import LinuxNodeDriver, ResourceDriver
 
 logger = logging.getLogger(__name__)
 
 
 class LinuxDistributionManager:
-    """Runs Linux image distribution scripts on NFS host for A8 nodes."""
+    """Runs Linux image distribution scripts on NFS host for the open Linux
+    nodes (A8, custom Linux nodes, Jetson)."""
 
     def __init__(self, settings: Settings) -> None:
         self._host_nfs = settings.host_nfs
@@ -36,7 +36,7 @@ class LinuxDistributionManager:
     ) -> dict[str, list[str]]:
         dist: dict[str, list[str]] = defaultdict(list)
         for r in resources:
-            if not isinstance(r, A8Driver):
+            if not isinstance(r, LinuxNodeDriver):
                 continue
             script, dist_path, ip = r.get_linux_distribution(action)
             key = f"{script} {dist_path}"

@@ -1,8 +1,10 @@
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from app.core.config import Settings
+from app.drivers.base import PoweredDriver, ResourceDriver
 from app.managers.experiment_manager import ExperimentManager
 from app.managers.firewall_manager import FirewallManager
 from app.managers.linux_distribution_manager import LinuxDistributionManager
@@ -132,7 +134,7 @@ class ExperimentService:
                     exp_id, exp_site.owner, resources
                 )
 
-            return cmd_result
+            return self._power_cycle_after_teardown(resources, cmd_result)
         except Exception:
             logger.exception("stop_experiment failed for exp %d", exp_id)
             if exp_site is None:
@@ -145,6 +147,29 @@ class ExperimentService:
                 logger.exception(
                     "Could not delete experiment site files for %d", exp_id
                 )
+
+    @staticmethod
+    def _power_cycle_after_teardown(
+        resources: list[ResourceDriver], cmd_result: CommandsResult
+    ) -> CommandsResult:
+        """Boot the nodes powered by a PoE port (Jetson) on their idle root
+        filesystem, set up by the Linux distribution teardown.
+
+        Waits for them to answer: the job is still finishing, so the OAR
+        ping checker never sees them rebooting. A node that fails is
+        reported failed."""
+        powered = [r for r in resources if isinstance(r, PoweredDriver)]
+        if not powered:
+            return cmd_result
+        with ThreadPoolExecutor(max_workers=len(powered)) as pool:
+            cycles = list(pool.map(lambda r: r.power_cycle(wait=True), powered))
+        failed = {c.network_address for c in cycles if c.ret != 0}
+        if not failed:
+            return cmd_result
+        return CommandsResult(
+            [r for r in cmd_result.results if r.network_address not in failed]
+            + [c for c in cycles if c.ret != 0]
+        )
 
     def run_experiment_script(
         self,

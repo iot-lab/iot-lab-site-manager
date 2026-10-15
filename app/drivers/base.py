@@ -64,6 +64,26 @@ class ResourceDriver(ABC):
     ) -> CommandResult: ...
 
 
+class LinuxNodeDriver(ABC):
+    """Open Linux node: its root filesystem is set up and torn down by the
+    Linux distribution scripts of the NFS host (LinuxDistributionManager)."""
+
+    @abstractmethod
+    def get_linux_distribution(self, action: str) -> tuple[str, str, str]:
+        """Return (script_path, distribution_path, ip_address)."""
+        ...
+
+
+class PoweredDriver(ABC):
+    """Node powered directly by a PoE port of the switch (no gateway): power
+    cycled by the site manager to boot its new root filesystem."""
+
+    @abstractmethod
+    def power_cycle(self, wait: bool = False) -> CommandResult:
+        """Power cycle the node, wait for it to answer with wait."""
+        ...
+
+
 class WsnDriver(ResourceDriver):
     """Extended interface for WSN (wireless sensor node) drivers."""
 

@@ -91,6 +91,9 @@ variables:
 | `HOST_SSH` | SSH host for firewall/script management |
 | `USER_SSH` | SSH username |
 | `HOST_NFS` | NFS host for A8 Linux image distribution |
+| `HOST_POWER` | Site host of the power command of the Jetson nodes (`cycle <node>`, forced command of the key), empty: none |
+| `POWER_SSH_USER`, `POWER_SSH_PORT` | Account and ssh port of the power command (`root`, `2222`) |
+| `POWER_BOOT_TIMEOUT` | Seconds to wait for a Jetson node to answer after its power cycle at the stop (`240`) |
 | `EXPERIMENTS_HOME_PATH` | Path for experiment state files |
 | `USERS_HOME_PATH` | Path for user home directories |
 | `FIRMWARES_PATH` | Path for firmware storage |

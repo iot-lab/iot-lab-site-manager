@@ -32,6 +32,17 @@ class Settings(BaseSettings):
     # NFS host for Linux distribution scripts (A8 nodes)
     host_nfs: str = "localhost"
 
+    # Site host power command of the nodes not behind a gateway (Jetson,
+    # forced command of the site manager key, iot-lab-install
+    # install_poe_control). Empty: no power control, the start and stop of
+    # these nodes fail.
+    host_power: str = ""
+    power_ssh_user: str = "root"
+    power_ssh_port: int = 2222
+    # Seconds to wait for a node to answer (ssh) after its power cycle at
+    # the end of an experiment, within the OAR epilogue timeout (480s)
+    power_boot_timeout: int = 240
+
     # Network interface for iptables OUTPUT rules
     network_interface: str = "eth0"
 

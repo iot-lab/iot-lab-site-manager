@@ -1,0 +1,247 @@
+"""Jetson nodes: driver, registry, Linux distribution, power cycle at the
+stop of an experiment, power client."""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from app.clients import power_client
+from app.clients.power_client import PowerClient, wait_node_up
+from app.core.config import Settings
+from app.drivers.jetson import JetsonDriver
+from app.managers.experiment_manager import ExperimentManager
+from app.managers.firewall_manager import FirewallManager
+from app.managers.linux_distribution_manager import LinuxDistributionManager
+from app.managers.script_run_manager import ScriptRunManager
+from app.schemas.experiment import ExperimentSite
+from app.schemas.result import CommandResult, CommandsResult
+from app.services.driver_registry import DriverRegistry
+from app.services.experiment_dao import ExperimentDao
+from app.services.experiment_service import ExperimentService
+
+NODE = "jetson-nano-1.devsaclay.iot-lab.info"
+NODE_IP = "10.0.118.7"
+
+
+@pytest.fixture
+def settings():
+    return Settings(
+        site="devsaclay",
+        dns_domain="iot-lab.info",
+        oar_api_url="http://localhost:8008",
+        host_ssh="localhost",
+        user_ssh="iotlab",
+        host_nfs="localhost",
+        host_power="192.168.14.223",
+        experiments_home_path="/tmp",
+        users_home_path="/tmp/users/",
+        firmwares_path="/tmp/fw",
+    )
+
+
+@pytest.fixture
+def resolve(monkeypatch):
+    monkeypatch.setattr("app.drivers.jetson.socket.gethostbyname", lambda h: NODE_IP)
+
+
+def _driver(power, boot_timeout=240):
+    return JetsonDriver(NODE, power, "maxwell", boot_timeout)
+
+
+def _power(status=0):
+    power = MagicMock(spec=PowerClient)
+    power.cycle.return_value = (status, "output")
+    return power
+
+
+# ---------------------------------------------------------------------------
+# Driver
+# ---------------------------------------------------------------------------
+
+
+def test_driver_addresses(resolve):
+    driver = _driver(_power())
+    assert driver.network_address == NODE
+    assert driver.gateway_ip == NODE_IP
+    assert driver.get_firewall_ports() == [(NODE_IP, 0)]
+    script, _, ip = driver.get_linux_distribution("start")
+    assert script.endswith("/start_stop_experiment/start.py")
+    assert ip == NODE_IP
+
+
+def test_start_power_cycles_without_wait(resolve):
+    power = _power()
+    driver = _driver(power)
+    with patch("app.drivers.jetson.wait_node_up") as wait:
+        result = driver.start_experiment(1, MagicMock(spec=ExperimentSite), {})
+    assert result == CommandResult(NODE, 0)
+    power.cycle.assert_called_once_with(NODE)
+    wait.assert_not_called()
+
+
+def test_stop_does_nothing_on_the_node(resolve):
+    power = _power()
+    assert _driver(power).stop_experiment(1, MagicMock()) == CommandResult(NODE, 0)
+    power.cycle.assert_not_called()
+
+
+def test_power_cycle_wait(resolve):
+    with patch("app.drivers.jetson.wait_node_up", return_value=True) as wait:
+        assert _driver(_power(), 120).power_cycle(wait=True).ret == 0
+    wait.assert_called_once_with(NODE_IP, 120)
+
+
+def test_power_cycle_node_not_up(resolve):
+    with patch("app.drivers.jetson.wait_node_up", return_value=False):
+        assert _driver(_power()).power_cycle(wait=True).ret == 1
+
+
+@pytest.mark.parametrize("status", [1, 2])
+def test_power_cycle_command_failure(resolve, status):
+    assert _driver(_power(status)).power_cycle().ret == 1
+
+
+def test_power_cycle_ssh_error(resolve):
+    power = _power()
+    power.cycle.side_effect = OSError("no route to host")
+    assert _driver(power).power_cycle().ret == 1
+
+
+def test_power_cycle_without_power_command(resolve):
+    assert _driver(None).power_cycle().ret == 1
+
+
+# ---------------------------------------------------------------------------
+# Registry and Linux distribution
+# ---------------------------------------------------------------------------
+
+
+def _oar_resources(items):
+    resp = MagicMock()
+    resp.json.return_value = {"items": items}
+    resp.raise_for_status = MagicMock()
+    return resp
+
+
+def test_registry_creates_jetson_driver(settings, resolve):
+    registry = DriverRegistry(settings)
+    item = {
+        "network_address": NODE,
+        "archi": "jetson-nano:maxwell",
+        "site": "devsaclay",
+        "production": "YES",
+    }
+    with patch(
+        "app.services.driver_registry.httpx.get", return_value=_oar_resources([item])
+    ):
+        registry.load()
+    (driver,) = registry.get_drivers_for([NODE])
+    assert isinstance(driver, JetsonDriver)
+    assert driver._power is not None
+
+
+def test_registry_without_power_command(settings):
+    settings.host_power = ""
+    assert DriverRegistry(settings)._power is None
+
+
+def test_linux_distribution_collects_jetson(settings, resolve):
+    with patch("app.managers.linux_distribution_manager.SshClient"):
+        manager = LinuxDistributionManager(settings)
+    dist = manager._collect([_driver(_power())], "stop")
+    assert list(dist.values()) == [[NODE_IP]]
+    assert "stop.py" in next(iter(dist))
+
+
+# ---------------------------------------------------------------------------
+# Experiment service: power cycle after the Linux distribution teardown
+# ---------------------------------------------------------------------------
+
+
+def _service(settings, resources, linux):
+    exp_site = ExperimentSite(owner="user1", nodes=[NODE], duration=10)
+    dao = MagicMock(spec=ExperimentDao)
+    dao.get_experiment_site.return_value = exp_site
+    registry = MagicMock(spec=DriverRegistry)
+    registry.get_drivers_for.return_value = resources
+    exp_manager = MagicMock(spec=ExperimentManager)
+    exp_manager.stop_experiment.return_value = CommandsResult([CommandResult(NODE, 0)])
+    return ExperimentService(
+        settings=settings,
+        experiment_manager=exp_manager,
+        firewall_manager=MagicMock(spec=FirewallManager),
+        linux_distribution_manager=linux,
+        script_run_manager=MagicMock(spec=ScriptRunManager),
+        driver_registry=registry,
+        experiment_dao=dao,
+    )
+
+
+def test_stop_power_cycles_after_teardown(settings, resolve):
+    calls = []
+    power = _power()
+    power.cycle.side_effect = lambda addr: calls.append("cycle") or (0, "")
+    linux = MagicMock(spec=LinuxDistributionManager)
+    linux.teardown.side_effect = lambda *args: calls.append("teardown")
+    service = _service(settings, [_driver(power)], linux)
+    with (
+        patch("app.services.experiment_service.time.sleep"),
+        patch("app.drivers.jetson.wait_node_up", return_value=True),
+    ):
+        result = service.stop_experiment(1)
+    assert calls == ["teardown", "cycle"]
+    assert result.to_dict() == {0: {NODE: ""}}
+
+
+def test_stop_reports_node_not_up(settings, resolve):
+    service = _service(
+        settings, [_driver(_power())], MagicMock(spec=LinuxDistributionManager)
+    )
+    with (
+        patch("app.services.experiment_service.time.sleep"),
+        patch("app.drivers.jetson.wait_node_up", return_value=False),
+    ):
+        result = service.stop_experiment(1)
+    assert result.to_dict() == {1: {NODE: ""}}
+
+
+# ---------------------------------------------------------------------------
+# Power client
+# ---------------------------------------------------------------------------
+
+
+def test_power_client_command():
+    with patch("app.clients.power_client.SshClient") as ssh:
+        ssh.return_value.exec_ssh_status.return_value = (0, "")
+        client = PowerClient("192.168.14.223", "root", "/key", 2222)
+        assert client.cycle(NODE) == (0, "")
+    ssh.assert_called_once_with("root", "/key", 2222)
+    ssh.return_value.exec_ssh_status.assert_called_once_with(
+        "192.168.14.223", "cycle jetson-nano-1"
+    )
+
+
+def test_wait_node_up(monkeypatch):
+    attempts = []
+
+    def connect(address, timeout):
+        attempts.append(address)
+        if len(attempts) < 3:
+            raise ConnectionRefusedError
+        return MagicMock()
+
+    monkeypatch.setattr(power_client.socket, "create_connection", connect)
+    monkeypatch.setattr(power_client.time, "sleep", lambda s: None)
+    assert wait_node_up(NODE_IP, 60)
+    assert attempts == [(NODE_IP, 22)] * 3
+
+
+def test_wait_node_up_timeout(monkeypatch):
+    def refused(address, timeout):
+        raise ConnectionRefusedError
+
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(power_client.socket, "create_connection", refused)
+    monkeypatch.setattr(power_client.time, "sleep", lambda s: None)
+    monkeypatch.setattr(power_client.time, "monotonic", lambda: next(clock))
+    assert not wait_node_up(NODE_IP, 30)
