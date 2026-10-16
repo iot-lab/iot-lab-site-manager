@@ -37,7 +37,8 @@ class NodesService:
 
     # start, stop and reset of the open nodes: through the gateway (REST
     # API) for the nodes behind one, through the power command of the site
-    # host (PoE port of the switch) for the nodes without gateway (Jetson)
+    # host (PoE port of the switch) for the nodes without gateway (gw_type
+    # none)
     def start_open_nodes(self, network_addresses: list[str]) -> CommandsResult:
         return self._merge(
             self._with_powered(

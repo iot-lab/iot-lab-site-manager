@@ -8,9 +8,9 @@ from app.core.config import Settings
 from app.drivers.a8 import A8Driver
 from app.drivers.base import PoweredDriver, ResourceDriver, WsnDriver
 from app.drivers.custom import CustomDriver
-from app.drivers.jetson import JetsonDriver
 from app.drivers.m3 import M3Driver
 from app.drivers.nodecustom import NodeCustomDriver
+from app.drivers.poe_linux import PoeLinuxNodeDriver
 
 logger = logging.getLogger(__name__)
 
@@ -33,14 +33,16 @@ class DriverRegistry:
 
     On startup (or on PUT /nodes) it queries the OAR API to discover all
     resources registered at this site and instantiates the correct driver
-    for each one based on the 'archi' property.
+    for each one based on the 'archi' property, or on gw_type none for the
+    open Linux nodes without gateway.
     """
 
     def __init__(self, settings: Settings) -> None:
         self._oar_api_url = settings.oar_api_url.rstrip("/")
         self._site = settings.site
         self._drivers: dict[str, ResourceDriver] = {}
-        # Power command of the nodes not behind a gateway (Jetson)
+        self._settings = settings
+        # Power command of the nodes without gateway (gw_type none)
         self._power = (
             PowerClient(
                 settings.host_power,
@@ -51,8 +53,6 @@ class DriverRegistry:
             if settings.host_power
             else None
         )
-        self._power_boot_timeout = settings.power_boot_timeout
-        self._power_boot_delay = settings.power_boot_delay
 
     def load(self) -> bool:
         """Fetch resources from OAR API and rebuild the driver map.
@@ -104,8 +104,9 @@ class DriverRegistry:
         archi = res.get("archi", "")
         mobile = _flag(res.get("mobile"))
         camera = _flag(res.get("camera"))
+        gw_type = res.get("gw_type") or ""
         try:
-            return addr, self._make_driver(addr, archi, mobile, camera)
+            return addr, self._make_driver(addr, archi, mobile, camera, gw_type)
         except Exception:
             logger.exception("Failed to create driver for %s", addr)
             return addr, None
@@ -116,26 +117,30 @@ class DriverRegistry:
         archi: str,
         mobile: bool,
         camera: bool,
+        gw_type: str = "",
     ) -> ResourceDriver | None:
         # archi is "<base>:<radio type>", e.g. "m3:at86rf231"
         parts = archi.split(":") if archi else [""]
         base = parts[0].lower()
         radio_type = parts[1] if len(parts) > 1 else ""
+        # Open Linux nodes without gateway, powered by a PoE port of the
+        # switch (Jetson, Raspberry Pi), whatever their archi
+        if gw_type == "none":
+            return PoeLinuxNodeDriver(
+                network_address,
+                self._power,
+                radio_type,
+                self._settings.boot_timeout(base),
+                self._settings.boot_delay(base),
+                self._settings.users_home_path,
+                self._settings.users_gid,
+            )
         if base == "m3":
             return M3Driver(network_address, radio_type, mobile, camera)
         if base == "a8":
             return A8Driver(network_address, radio_type, mobile)
         if base == "rpi3":
             return NodeCustomDriver(network_address, radio_type, mobile, base)
-        # NVIDIA Jetson boards (jetson-nano:<GPU>), no gateway
-        if base.startswith("jetson-"):
-            return JetsonDriver(
-                network_address,
-                self._power,
-                radio_type,
-                self._power_boot_timeout,
-                self._power_boot_delay,
-            )
         # Like the Java factory, any other archi (custom, des, rtl-sdr,
         # lora-gw, unknown boards) gets a custom driver
         if network_address:
@@ -170,7 +175,7 @@ class DriverRegistry:
     def get_powered_drivers_for(
         self, network_addresses: list[str]
     ) -> list[PoweredDriver]:
-        """Drivers of the nodes powered directly by a PoE port (Jetson)"""
+        """Drivers of the nodes powered directly by a PoE port (gw_type none)"""
         return [
             d
             for a in network_addresses

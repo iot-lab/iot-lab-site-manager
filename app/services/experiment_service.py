@@ -134,7 +134,9 @@ class ExperimentService:
                     exp_id, exp_site.owner, resources
                 )
 
-            return self._power_cycle_after_teardown(resources, cmd_result)
+            return self._boot_idle_after_teardown(
+                resources, cmd_result, exp_id, exp_site.owner
+            )
         except Exception:
             logger.exception("stop_experiment failed for exp %d", exp_id)
             if exp_site is None:
@@ -149,11 +151,14 @@ class ExperimentService:
                 )
 
     @staticmethod
-    def _power_cycle_after_teardown(
-        resources: list[ResourceDriver], cmd_result: CommandsResult
+    def _boot_idle_after_teardown(
+        resources: list[ResourceDriver],
+        cmd_result: CommandsResult,
+        exp_id: int,
+        owner: str,
     ) -> CommandsResult:
-        """Boot the nodes powered by a PoE port (Jetson) on their idle root
-        filesystem, set up by the Linux distribution teardown.
+        """Boot the nodes powered by a PoE port (gw_type none) on their idle
+        root filesystem, set up by the Linux distribution teardown.
 
         Waits for them to answer: the job is still finishing, so the OAR
         ping checker never sees them rebooting. A node that fails is
@@ -162,7 +167,7 @@ class ExperimentService:
         if not powered:
             return cmd_result
         with ThreadPoolExecutor(max_workers=len(powered)) as pool:
-            cycles = list(pool.map(lambda r: r.power_cycle(wait=True), powered))
+            cycles = list(pool.map(lambda r: r.boot_idle(exp_id, owner), powered))
         failed = {c.network_address for c in cycles if c.ret != 0}
         if not failed:
             return cmd_result

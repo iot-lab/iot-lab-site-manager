@@ -94,6 +94,12 @@ class PoweredDriver(ABC):
         """Power the node off."""
         ...
 
+    @abstractmethod
+    def boot_idle(self, exp_id: int, owner: str) -> CommandResult:
+        """Boot the idle root filesystem at the end of an experiment, wait
+        for the node to answer."""
+        ...
+
 
 class WsnDriver(ResourceDriver):
     """Extended interface for WSN (wireless sensor node) drivers."""

@@ -91,10 +91,11 @@ variables:
 | `HOST_SSH` | SSH host for firewall/script management |
 | `USER_SSH` | SSH username |
 | `HOST_NFS` | NFS host for A8 Linux image distribution |
-| `HOST_POWER` | Site host of the power command of the Jetson nodes (`cycle <node>`, forced command of the key), empty: none |
+| `HOST_POWER` | Site host of the power command of the open Linux nodes without gateway, OAR `gw_type` `none` (`cycle <node>`, forced command of the key), empty: none |
 | `POWER_SSH_USER`, `POWER_SSH_PORT` | Account and ssh port of the power command (`root`, `2222`) |
-| `POWER_BOOT_TIMEOUT` | Seconds to wait for a Jetson node to answer after its power cycle at the stop (`240`) |
-| `POWER_BOOT_DELAY` | Seconds without any packet to a Jetson node after its power cycle, before waiting for it (`150`): packets received while U-Boot hands over to Linux may hang its boot |
+| `POWER_BOOT_TIMEOUT` | Seconds to wait for a node without gateway to answer after its power cycle, at the start and at the stop (`240`) |
+| `POWER_BOOT_DELAY` | Seconds without any packet to a node without gateway after its power cycle, before waiting for it (`150`): packets received while U-Boot hands over to Linux may hang the Jetson boot |
+| `POWER_BOOT_TIMEOUTS`, `POWER_BOOT_DELAYS` | Per archi values of the two above, `<archi>:<seconds>,...` (e.g. `jetson-nano:150,rpi4:10`), the others get the defaults |
 | `EXPERIMENTS_HOME_PATH` | Path for experiment state files |
 | `USERS_HOME_PATH` | Path for user home directories |
 | `FIRMWARES_PATH` | Path for firmware storage |

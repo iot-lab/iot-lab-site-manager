@@ -32,20 +32,25 @@ class Settings(BaseSettings):
     # NFS host for Linux distribution scripts (A8 nodes)
     host_nfs: str = "localhost"
 
-    # Site host power command of the nodes not behind a gateway (Jetson,
+    # Site host power command of the nodes without gateway (gw_type none,
     # forced command of the site manager key, iot-lab-install
     # install_poe_control). Empty: no power control, the start and stop of
     # these nodes fail.
     host_power: str = ""
     power_ssh_user: str = "root"
     power_ssh_port: int = 2222
-    # Seconds to wait for a node to answer (ssh) after its power cycle at
-    # the end of an experiment, within the OAR epilogue timeout (480s)
+    # Seconds to wait for a node to answer (ssh) after its power cycle, at
+    # the start and at the end of an experiment, within the OAR prologue
+    # and epilogue timeout (480s)
     power_boot_timeout: int = 240
     # Seconds without any packet to the node after its power cycle, before
     # waiting for it: packets received while U-Boot hands over to Linux may
-    # hang the Jetson boot. The kernel alone takes about 90s to load (TFTP).
+    # hang the Jetson boot. Its kernel alone takes about 90s to load (TFTP).
     power_boot_delay: int = 150
+    # Per archi values of the two above, "<archi>:<seconds>,...", e.g.
+    # "jetson-nano:150,rpi4:10": the archi without its second part
+    power_boot_timeouts: str = ""
+    power_boot_delays: str = ""
 
     # Network interface for iptables OUTPUT rules
     network_interface: str = "eth0"
@@ -64,6 +69,14 @@ class Settings(BaseSettings):
     script_tools_path: str = "/opt/script_tools/"
     script_run_path: str = "/var/lib/script_tools/"
 
+    def boot_timeout(self, archi: str) -> int:
+        """Boot timeout of the nodes of an archi without gateway"""
+        return _per_archi(self.power_boot_timeouts, archi, self.power_boot_timeout)
+
+    def boot_delay(self, archi: str) -> int:
+        """Boot delay of the nodes of an archi without gateway"""
+        return _per_archi(self.power_boot_delays, archi, self.power_boot_delay)
+
     @property
     def frontend_ssh_name(self) -> str:
         return f"{self.site}.{self.dns_domain}"
@@ -71,6 +84,21 @@ class Settings(BaseSettings):
     @property
     def ssh_private_key_path(self) -> str:
         return f"/home/{self.user_ssh}/.ssh/id_rsa"
+
+
+def _per_archi(values: str, archi: str, default: int) -> int:
+    """Value of an archi in "<archi>:<int>,...", default if not listed.
+
+    >>> _per_archi("jetson-nano:150, rpi4:10", "rpi4", 150)
+    10
+    >>> _per_archi("jetson-nano:150", "rpi5", 20)
+    20
+    """
+    for item in values.split(","):
+        name, sep, value = item.strip().partition(":")
+        if sep and name.strip().lower() == archi.lower():
+            return int(value)
+    return default
 
 
 @lru_cache

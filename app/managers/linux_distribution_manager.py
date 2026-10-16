@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 class LinuxDistributionManager:
     """Runs Linux image distribution scripts on NFS host for the open Linux
-    nodes (A8, custom Linux nodes, Jetson)."""
+    nodes (A8, custom Linux nodes, nodes without gateway)."""
 
     def __init__(self, settings: Settings) -> None:
         self._host_nfs = settings.host_nfs
