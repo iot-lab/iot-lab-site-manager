@@ -69,14 +69,22 @@ def test_driver_addresses(resolve):
     assert ip == NODE_IP
 
 
-def test_start_power_cycles_without_wait(resolve):
+def test_start_power_cycles_and_waits(resolve):
     power = _power()
-    driver = _driver(power)
-    with patch("app.drivers.jetson.wait_node_up") as wait:
+    driver = _driver(power, 120)
+    with patch("app.drivers.jetson.wait_node_up", return_value=True) as wait:
         result = driver.start_experiment(1, MagicMock(spec=ExperimentSite), {})
     assert result == CommandResult(NODE, 0)
     power.run.assert_called_once_with("cycle", NODE)
-    wait.assert_not_called()
+    wait.assert_called_once_with(NODE_IP, 120, 150)
+
+
+def test_start_node_not_up(resolve):
+    with patch("app.drivers.jetson.wait_node_up", return_value=False):
+        result = _driver(_power()).start_experiment(
+            1, MagicMock(spec=ExperimentSite), {}
+        )
+    assert result.ret == 1
 
 
 def test_stop_does_nothing_on_the_node(resolve):

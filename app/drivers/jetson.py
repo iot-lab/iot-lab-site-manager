@@ -18,8 +18,9 @@ class JetsonDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
     experiments (iot-lab-install, OPEN_LINUX_ROOTFS.md). The Linux
     distribution scripts set up the root filesystem of the experiment
     (start) and the idle one back (stop); the node is power cycled after
-    each to boot it: at the start by start_experiment, at the stop by the
-    experiment service after the teardown of the Linux distribution.
+    each to boot it, and waited for: at the start by start_experiment, at the
+    stop by the experiment service after the teardown of the Linux
+    distribution.
     """
 
     def __init__(
@@ -75,8 +76,10 @@ class JetsonDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
         exp_site: ExperimentSite,
         exp_files: dict[tuple[str, str], bytes],
     ) -> CommandResult:
-        # The root filesystem of the experiment is set up: boot it
-        return self.power_cycle()
+        # The root filesystem of the experiment is set up: boot it, and wait
+        # for it to answer, the experiment is Running (end of the OAR
+        # prologue) once the node is usable
+        return self.power_cycle(wait=True)
 
     def stop_experiment(self, exp_id: int, exp_site: ExperimentSite) -> CommandResult:
         # Nothing on the node: the idle root filesystem is set up by the
