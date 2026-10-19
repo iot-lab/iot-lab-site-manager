@@ -2,6 +2,7 @@ import logging
 import os
 import socket
 import threading
+import time
 from datetime import UTC, datetime
 
 from app.clients.power_client import PowerClient, wait_node_up
@@ -177,6 +178,7 @@ class PoeLinuxNodeDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
             logger.error("No power command (HOST_POWER) for %s", self._network_address)
             self._event(f"power {action} failed: no power command")
             return CommandResult(self._network_address, 1)
+        started = time.monotonic()
         try:
             status, output = self._power.run(action, self._network_address)
         except Exception:
@@ -193,6 +195,12 @@ class PoeLinuxNodeDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
             )
             self._event(f"power {action} failed (exit {status})")
             return CommandResult(self._network_address, 1)
+        logger.info(
+            "Power %s of %s done in %.1fs",
+            action,
+            self._network_address,
+            time.monotonic() - started,
+        )
         self._event(f"power {action}")
         return CommandResult(self._network_address, 0)
 
@@ -206,6 +214,14 @@ class PoeLinuxNodeDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
         result = self._power_command("cycle")
         if result.ret != 0 or not wait:
             return result
+        started = time.monotonic()
+        logger.info(
+            "Waiting for %s (%s:22): %ds without packets, up to %ds",
+            self._network_address,
+            self._node_ip,
+            self._boot_delay,
+            self._boot_timeout,
+        )
         if not wait_node_up(self._node_ip, self._boot_timeout, self._boot_delay):
             logger.error(
                 "%s not up %ds after its power cycle",
@@ -214,5 +230,10 @@ class PoeLinuxNodeDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
             )
             self._event(f"not up (ssh) {self._boot_timeout}s after the power cycle")
             return CommandResult(self._network_address, 1)
+        logger.info(
+            "%s up (ssh) %.0fs after its power cycle",
+            self._network_address,
+            time.monotonic() - started,
+        )
         self._event("up (ssh)")
         return CommandResult(self._network_address, 0)

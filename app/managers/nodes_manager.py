@@ -1,6 +1,8 @@
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
+from app.core.log_context import short_name, submit
 from app.drivers.base import PoweredDriver, WsnDriver
 from app.schemas.profile import Profile
 from app.schemas.result import CommandResult, CommandsResult
@@ -22,8 +24,14 @@ class NodesManager:
     def _run(
         self, resources: list[WsnDriver] | list[PoweredDriver], fn_name: str, *args
     ) -> CommandsResult:
+        started = time.monotonic()
         futures = {
-            self._pool.submit(getattr(r, fn_name), *args): r.network_address
+            submit(
+                self._pool,
+                getattr(r, fn_name),
+                *args,
+                node=short_name(r.network_address),
+            ): r.network_address
             for r in resources
         }
         done, _ = wait(futures)
@@ -35,7 +43,15 @@ class NodesManager:
                 addr = futures[f]
                 logger.exception("Error in %s for %s", fn_name, addr)
                 results.append(CommandResult(addr, 1))
-        return CommandsResult(results)
+        commands = CommandsResult(results)
+        logger.info(
+            "%s on %d node(s) in %.1fs: %s",
+            fn_name,
+            len(resources),
+            time.monotonic() - started,
+            commands.summary(),
+        )
+        return commands
 
     def start_open_nodes(self, resources: list[WsnDriver]) -> CommandsResult:
         return self._run(resources, "start_open_node")

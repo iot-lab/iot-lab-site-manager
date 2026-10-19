@@ -42,7 +42,10 @@ def _m3(monkeypatch, addr):
 def _mock_session(manager):
     """All commands of one operation run on a single SSH session."""
     manager._ssh = MagicMock()
-    return manager._ssh.session.return_value.__enter__.return_value
+    session = manager._ssh.session.return_value.__enter__.return_value
+    # run() gives the exit status (logged) and the output
+    session.run.return_value = (0, "")
+    return session
 
 
 # ---------------------------------------------------------------------------
@@ -84,8 +87,8 @@ def test_exec_distributions_calls_ssh(manager):
     session = _mock_session(manager)
     distributions = {"/path/script.py /path/dist.tar.gz": ["10.0.0.1", "10.0.0.2"]}
     manager._exec_distributions(42, "alice", distributions)
-    session.exec.assert_called_once()
-    cmd = session.exec.call_args[0][0]
+    session.run.assert_called_once()
+    cmd = session.run.call_args[0][0]
     assert "alice" in cmd
     assert "42_0" in cmd
     assert "10.0.0.1" in cmd
@@ -107,8 +110,8 @@ def test_exec_distributions_multiple_script_paths(manager):
     manager._exec_distributions(1, "bob", distributions)
     # one SSH connection for all distribution scripts
     manager._ssh.session.assert_called_once()
-    assert session.exec.call_count == 2
-    cmds = [c[0][0] for c in session.exec.call_args_list]
+    assert session.run.call_count == 2
+    cmds = [c[0][0] for c in session.run.call_args_list]
     assert any("1_0" in cmd for cmd in cmds)
     assert any("1_1" in cmd for cmd in cmds)
 
@@ -122,8 +125,8 @@ def test_setup_calls_exec_distributions(manager, monkeypatch):
     session = _mock_session(manager)
     a8 = _a8(monkeypatch, "a8-1.grenoble.iot-lab.info", "10.0.0.1")
     manager.setup(42, "alice", [a8])
-    session.exec.assert_called_once()
-    cmd = session.exec.call_args[0][0]
+    session.run.assert_called_once()
+    cmd = session.run.call_args[0][0]
     assert "start.py" in cmd
 
 
@@ -131,8 +134,8 @@ def test_teardown_calls_exec_distributions(manager, monkeypatch):
     session = _mock_session(manager)
     a8 = _a8(monkeypatch, "a8-1.grenoble.iot-lab.info", "10.0.0.1")
     manager.teardown(42, "alice", [a8])
-    session.exec.assert_called_once()
-    cmd = session.exec.call_args[0][0]
+    session.run.assert_called_once()
+    cmd = session.run.call_args[0][0]
     assert "stop.py" in cmd
 
 
@@ -141,3 +144,24 @@ def test_setup_no_a8_no_ssh(manager, monkeypatch):
     m3 = _m3(monkeypatch, "m3-1.grenoble.iot-lab.info")
     manager.setup(42, "alice", [m3])
     manager._ssh.session.assert_not_called()
+
+
+def test_distribution_logs_nodes_status_and_duration(manager, caplog):
+    import logging
+
+    session = _mock_session(manager)
+    session.run.return_value = (1, "err")
+    with caplog.at_level(
+        logging.INFO, logger="app.managers.linux_distribution_manager"
+    ):
+        manager._exec_distributions(
+            42,
+            "alice",
+            {"/iotlab/images/start_stop_experiment/start.py /a.tgz": ["10.0.0.1"]},
+        )
+    (record,) = caplog.records
+    assert record.levelno == logging.ERROR
+    assert record.getMessage().startswith(
+        "start.py 42_0 on nfs.grenoble.iot-lab.info for 1 node(s) ['10.0.0.1']: "
+        "exit 1 in "
+    )

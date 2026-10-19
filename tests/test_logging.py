@@ -3,6 +3,7 @@
 import logging
 import re
 
+from app.core.log_context import ContextFilter, log_context
 from app.core.logging import DATE_FORMAT, configure_logging, logging_config
 
 _TIMESTAMP = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}"
@@ -15,8 +16,24 @@ class TestLoggingConfig:
         record = logging.LogRecord(
             "app.test", logging.INFO, __file__, 1, "hello %s", ("world",), None
         )
+        ContextFilter().filter(record)
         line = formatter.format(record)
         assert re.match(rf"^{_TIMESTAMP} INFO \[app.test\] hello world$", line)
+
+    def test_format_has_the_log_context(self):
+        fmt = logging_config()["formatters"]["default"]
+        formatter = logging.Formatter(fmt["format"], fmt["datefmt"])
+        record = logging.LogRecord(
+            "app.test", logging.INFO, __file__, 1, "hello", (), None
+        )
+        with log_context(req="4f2a9c1e", exp=42):
+            ContextFilter().filter(record)
+        line = formatter.format(record)
+        assert line.endswith("INFO [app.test] [req=4f2a9c1e exp=42] hello")
+
+    def test_handler_has_the_context_filter(self):
+        handler = logging_config()["handlers"]["default"]
+        assert handler["filters"] == ["context"]
 
     def test_uvicorn_access_log_is_replaced(self):
         loggers = logging_config("WARNING")["loggers"]

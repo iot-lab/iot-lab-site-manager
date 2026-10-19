@@ -249,3 +249,76 @@ def test_stop_experiment_delete_fails_silently(service, mock_dao):
     with patch("app.services.experiment_service.time.sleep"):
         result = service.stop_experiment(42)
     assert 0 in result.to_dict()
+
+
+# ---------------------------------------------------------------------------
+# Logs: phases, duration, context
+# ---------------------------------------------------------------------------
+
+
+def _messages(caplog, name="app.services.experiment_service"):
+    return [r.getMessage() for r in caplog.records if r.name == name]
+
+
+def test_start_logs_phases_and_total(service, exp_site, caplog):
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="app.services.experiment_service"):
+        service.start_experiment(42, _site_json(exp_site), {})
+    messages = _messages(caplog)
+    for phase in (
+        "experiment directories",
+        "Linux distribution setup",
+        "firewall setup",
+        "nodes start",
+    ):
+        assert any(m.startswith(f"{phase} done in ") for m in messages), phase
+    assert any(
+        m.startswith("Start experiment 42 done in ") and m.endswith("1 ok, 0 failed")
+        for m in messages
+    )
+
+
+def test_stop_logs_phases_and_failed_phase(service, mock_exp_manager, caplog):
+    import logging
+
+    service._firewall_manager.teardown.side_effect = RuntimeError("ssh down")
+    with (
+        patch("app.services.experiment_service.time.sleep"),
+        caplog.at_level(logging.INFO, logger="app.services.experiment_service"),
+    ):
+        result = service.stop_experiment(42)
+    messages = _messages(caplog)
+    assert any(m.startswith("nodes stop done in ") for m in messages)
+    assert any(m.startswith("firewall teardown failed after ") for m in messages)
+    assert 1 in result.to_dict()
+
+
+def test_total_close_to_the_oar_timeout_is_a_warning(service, exp_site, caplog):
+    import logging
+
+    clock = iter([0.0] + [400.0] * 50)
+    with (
+        patch("app.services.experiment_service.time.monotonic", lambda: next(clock)),
+        caplog.at_level(logging.INFO, logger="app.services.experiment_service"),
+    ):
+        service.start_experiment(42, _site_json(exp_site), {})
+    (total,) = [
+        r
+        for r in caplog.records
+        if r.getMessage().startswith("Start experiment 42 done")
+    ]
+    assert total.levelno == logging.WARNING
+    assert "(OAR timeout 480s)" in total.getMessage()
+
+
+def test_drivers_run_in_the_experiment_context(service, exp_site, mock_exp_manager):
+    from app.core.log_context import current_context
+
+    seen = {}
+    mock_exp_manager.start_experiment.side_effect = lambda *a: (
+        seen.setdefault("ctx", current_context())
+        and CommandsResult([CommandResult("m3-1.grenoble.iot-lab.info", 0)])
+    )
+    service.start_experiment(42, _site_json(exp_site), {})
+    assert seen["ctx"] == "exp=42 user=user1"

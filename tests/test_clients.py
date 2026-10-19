@@ -225,3 +225,38 @@ def test_log_gateway_error_unexpected_keeps_traceback(caplog):
         with caplog.at_level(logging.ERROR, logger="test.gateway"):
             log_gateway_error(logger, "start_experiment", "m3-2", exc)
     assert caplog.records[0].exc_info is not None
+
+
+# --- Logs ---
+
+
+def test_rest_slow_call_is_a_warning(rest, caplog):
+    import logging
+
+    rest._client.get.return_value = _mock_response({"ret": 0})
+    clock = iter([0.0, 23.5])
+    with (
+        patch("app.clients.rest_client.time.monotonic", lambda: next(clock)),
+        caplog.at_level(logging.DEBUG, logger="app.clients.rest_client"),
+    ):
+        rest.get("status")
+    (record,) = caplog.records
+    assert record.levelno == logging.WARNING
+    assert record.getMessage() == (
+        "Slow gateway: GET http://192.168.1.1:8080/status answered 200 in 23.5s"
+    )
+
+
+def test_ssh_connection_failure_is_logged(ssh, caplog):
+    import logging
+
+    with patch("app.clients.ssh_client.paramiko") as mock_para:
+        client = mock_para.SSHClient.return_value
+        client.connect.side_effect = OSError("No route to host")
+        with caplog.at_level(logging.ERROR, logger="app.clients.ssh_client"):
+            with pytest.raises(OSError):
+                ssh.exec_ssh("192.168.1.10", "true")
+    assert caplog.records[0].getMessage() == (
+        "SSH connection to root@192.168.1.10:2222 failed: No route to host (OSError)"
+    )
+    client.close.assert_called_once()

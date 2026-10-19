@@ -1,4 +1,5 @@
 import logging
+import time
 from collections import defaultdict
 
 from app.clients.ssh_client import SshClient
@@ -29,7 +30,22 @@ class LinuxDistributionManager:
                 dest_dir = f"{exp_id}_{idx}"
                 ip_args = " ".join(ip_list)
                 cmd = f"{script_path} {user_login} {dest_dir} {ip_args}"
-                session.exec(cmd)
+                script = script_path.split()[0].rsplit("/", 1)[-1]
+                started = time.monotonic()
+                status, _ = session.run(cmd)
+                # A failure is also logged by the SSH session, with the
+                # output: this line gives the nodes and the duration
+                logger.log(
+                    logging.INFO if status == 0 else logging.ERROR,
+                    "%s %s on %s for %d node(s) %s: exit %d in %.1fs",
+                    script,
+                    dest_dir,
+                    self._host_nfs,
+                    len(ip_list),
+                    ip_list,
+                    status,
+                    time.monotonic() - started,
+                )
 
     def _collect(
         self, resources: list[ResourceDriver], action: str

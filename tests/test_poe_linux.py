@@ -404,3 +404,21 @@ def test_event_log_without_directory(resolve, tmp_path):
     driver = _driver(_power(), users_home=str(tmp_path))
     with patch("app.drivers.poe_linux.wait_node_up", return_value=True):
         assert driver.boot_idle(1, "user1").ret == 0
+
+
+def test_power_cycle_logs_the_boot_time(resolve, caplog):
+    import logging
+
+    clock = iter([0.0, 2.0, 10.0, 159.0])
+    with (
+        patch("app.drivers.poe_linux.wait_node_up", return_value=True),
+        patch("app.drivers.poe_linux.time.monotonic", lambda: next(clock)),
+        caplog.at_level(logging.INFO, logger="app.drivers.poe_linux"),
+    ):
+        assert _driver(_power(), 120).power_cycle(wait=True).ret == 0
+    messages = [r.getMessage() for r in caplog.records]
+    assert messages == [
+        f"Power cycle of {NODE} done in 2.0s",
+        f"Waiting for {NODE} ({NODE_IP}:22): 150s without packets, up to 120s",
+        f"{NODE} up (ssh) 149s after its power cycle",
+    ]

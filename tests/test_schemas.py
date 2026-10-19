@@ -144,3 +144,18 @@ def test_profile_accepts_partial_consumption():
     )
     assert profile.consumption.current is True
     assert profile.consumption.period is None
+
+
+def test_commands_result_summary():
+    from app.schemas.result import CommandResult, CommandsResult
+
+    result = CommandsResult(
+        [
+            CommandResult("m3-1.grenoble.iot-lab.info", 0),
+            CommandResult("m3-3.grenoble.iot-lab.info", 1),
+            CommandResult("m3-2.grenoble.iot-lab.info", 2),
+        ]
+    )
+    assert result.summary() == "1 ok, 2 failed: m3-2, m3-3"
+    assert result.summary(limit=1) == "1 ok, 2 failed: m3-2 (+1 more)"
+    assert CommandsResult([]).summary() == "0 ok, 0 failed"

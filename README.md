@@ -113,6 +113,43 @@ Optional variables with defaults:
 | `SCRIPT_TOOLS_PATH` | `/opt/script_tools/` | Path to script tools |
 | `SCRIPT_RUN_PATH` | `/var/lib/script_tools/` | Base path for run_script |
 
+## Logs
+
+One line per event on the standard error of the container, with its
+context between brackets: the request id (`req`), and the experiment
+(`exp`, `user`) and node (`node`) the code works on. The lines of
+concurrent requests, and of their worker threads (one per node), can be
+told apart and followed:
+
+```
+2026-10-19 16:44:56 INFO [app.access] [req=4f2a9c1e] 192.168.14.4:51234 "POST /eh/experiments/4242" 200 151234ms webportal
+2026-10-19 16:44:56 INFO [app.services.experiment_service] [req=4f2a9c1e exp=4242 user=alice] Linux distribution setup done in 3.2s
+2026-10-19 16:47:25 INFO [app.drivers.poe_linux] [req=4f2a9c1e exp=4242 user=alice node=jetson-orin-1] jetson-orin-1.devsaclay.iot-lab.info up (ssh) 149s after its power cycle
+```
+
+The request id is the `X-Request-ID` header of the request when the client
+sends a valid one, a new one otherwise; it is returned in the
+`X-Request-ID` response header. `docker logs site-manager 2>&1 | grep
+req=4f2a9c1e` gives everything a request did.
+
+At `INFO`:
+
+- start and stop of an experiment: one line per phase (experiment
+  directories, Linux distribution, firewall, nodes, scripts, idle boot of
+  the nodes without gateway) with its duration, and a final line with the
+  total duration and the failed nodes; a warning when the total gets close
+  to the 480s of the OAR prologue and epilogue
+- node commands: the number of nodes, the duration and the failed nodes
+- Linux distribution scripts and firewall rules: what ran, for how many
+  nodes, the exit status and the duration (an error when it failed)
+- nodes without gateway: each power command, and the boot time of the node
+- gateway calls slower than 10s (warning), SSH connections that fail
+  (error, with the host and the cause)
+- at startup: the effective configuration and the drivers loaded per type
+
+`LOG_LEVEL=DEBUG` adds the full results of the commands, the duration of
+each gateway call, SSH command and node.
+
 ## Deployment
 
 ### Docker

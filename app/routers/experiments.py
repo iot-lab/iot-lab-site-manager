@@ -29,7 +29,8 @@ async def _start_experiment(
     result = await run_in_threadpool(
         service.start_experiment, exp_id, exp_site_data, firmware_files
     )
-    logger.info("Start experiment %d results: %s", exp_id, result.to_dict())
+    logger.info("Start experiment %d results: %s", exp_id, result.summary())
+    logger.debug("Start experiment %d results (all): %s", exp_id, result.to_dict())
     return _cmd_response(result)
 
 
@@ -50,7 +51,8 @@ async def _run_experiment_script(
         site_assoc_data,
         script_files,
     )
-    logger.info("Run script results: %s", result.to_dict())
+    logger.info("Run script results: %s", result.summary())
+    logger.debug("Run script results (all): %s", result.to_dict())
     return _cmd_response(result)
 
 
@@ -101,7 +103,8 @@ async def stop_experiment(
         raise HTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
         ) from exc
-    logger.info("Stop experiment %d results: %s", exp_id, result.to_dict())
+    logger.info("Stop experiment %d results: %s", exp_id, result.summary())
+    logger.debug("Stop experiment %d results (all): %s", exp_id, result.to_dict())
     return _cmd_response(result)
 
 
@@ -113,7 +116,8 @@ async def kill_experiment_script(
 ) -> dict:
     logger.info("Kill script experiment %d", exp_id)
     result = await run_in_threadpool(service.kill_experiment_script, exp_id)
-    logger.info("Kill script results: %s", result.to_dict())
+    logger.info("Kill script results: %s", result.summary())
+    logger.debug("Kill script results (all): %s", result.to_dict())
     return _cmd_response(result)
 
 
@@ -125,5 +129,6 @@ async def get_experiment_script_status(
 ) -> dict:
     logger.info("Get status script experiment %d", exp_id)
     result = await run_in_threadpool(service.get_status_experiment_script, exp_id)
-    logger.info("Get status script results: %s", result.to_dict())
+    logger.info("Get status script results: %s", result.summary())
+    logger.debug("Get status script results (all): %s", result.to_dict())
     return _cmd_response(result)

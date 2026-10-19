@@ -38,7 +38,10 @@ def _resource(ip, ports):
 def _mock_session(manager):
     """All commands of one operation run on a single SSH session."""
     manager._ssh = MagicMock()
-    return manager._ssh.session.return_value.__enter__.return_value
+    session = manager._ssh.session.return_value.__enter__.return_value
+    # run() gives the exit status (logged) and the output
+    session.run.return_value = (0, "")
+    return session
 
 
 # ---------------------------------------------------------------------------
@@ -115,8 +118,10 @@ def test_setup_calls_ssh(manager):
     # one SSH connection for the upload and both commands
     manager._ssh.session.assert_called_once()
     session.sftp.assert_called_once()
-    assert session.exec.call_count == 2
-    cmds = [c[0][0] for c in session.exec.call_args_list]
+    # the rules script by run() (its exit status is logged), then its removal
+    session.run.assert_called_once_with("/tmp/42")
+    assert session.exec.call_count == 1
+    cmds = [c[0][0] for c in session.run.call_args_list + session.exec.call_args_list]
     assert any("/tmp/42" in cmd for cmd in cmds)
     assert any("/bin/rm" in cmd for cmd in cmds)
 
@@ -142,7 +147,7 @@ def test_teardown_calls_ssh(manager):
 
 def test_setup_cleans_up_tmp_file(manager):
     """The local temp file must be deleted after the SSH transfer."""
-    manager._ssh = MagicMock()
+    _mock_session(manager)
     tmp_paths = []
 
     real_create = manager._create_iptables_script

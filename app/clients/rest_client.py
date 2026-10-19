@@ -1,4 +1,5 @@
 import logging
+import time
 
 import httpx
 
@@ -10,6 +11,9 @@ _READ_TIMEOUT = 90.0  # seconds
 _TIMEOUT = httpx.Timeout(
     connect=_CONNECT_TIMEOUT, read=_READ_TIMEOUT, write=30.0, pool=5.0
 )
+# A gateway answering slower than this is logged: one slow gateway delays a
+# whole start or stop (all the nodes are waited for)
+_SLOW_CALL = 10.0  # seconds
 
 
 class RestClient:
@@ -29,24 +33,42 @@ class RestClient:
     def _url(self, path: str) -> str:
         return f"{self.base_url}/{path.lstrip('/')}"
 
-    def get(self, path: str) -> dict:
-        resp = self._client.get(self._url(path))
+    def _timed(self, method: str, url: str, call) -> dict:
+        """Run the request, log its duration (a warning when slow), raise on
+        an HTTP error status, return the JSON answer"""
+        started = time.monotonic()
+        resp = call()
+        elapsed = time.monotonic() - started
+        if elapsed > _SLOW_CALL:
+            logger.warning(
+                "Slow gateway: %s %s answered %d in %.1fs",
+                method,
+                url,
+                resp.status_code,
+                elapsed,
+            )
+        else:
+            logger.debug("%s %s: %d in %.2fs", method, url, resp.status_code, elapsed)
         resp.raise_for_status()
         return resp.json()
+
+    def get(self, path: str) -> dict:
+        url = self._url(path)
+        return self._timed("GET", url, lambda: self._client.get(url))
 
     def put(self, path: str) -> dict:
-        resp = self._client.put(self._url(path))
-        resp.raise_for_status()
-        return resp.json()
+        url = self._url(path)
+        return self._timed("PUT", url, lambda: self._client.put(url))
 
     def post_json(self, path: str, data: str) -> dict:
-        resp = self._client.post(
-            self._url(path),
-            content=data,
-            headers={"Content-Type": "application/json"},
+        url = self._url(path)
+        return self._timed(
+            "POST",
+            url,
+            lambda: self._client.post(
+                url, content=data, headers={"Content-Type": "application/json"}
+            ),
         )
-        resp.raise_for_status()
-        return resp.json()
 
     def post_multipart(
         self,
@@ -54,18 +76,16 @@ class RestClient:
         files: dict[str, tuple[str, bytes]],
         params: dict[str, str] | None = None,
     ) -> dict:
-        resp = self._client.post(
-            self._url(path),
-            files=files,
-            params=params or {},
+        url = self._url(path)
+        return self._timed(
+            "POST",
+            url,
+            lambda: self._client.post(url, files=files, params=params or {}),
         )
-        resp.raise_for_status()
-        return resp.json()
 
     def delete(self, path: str) -> dict:
-        resp = self._client.delete(self._url(path))
-        resp.raise_for_status()
-        return resp.json()
+        url = self._url(path)
+        return self._timed("DELETE", url, lambda: self._client.delete(url))
 
 
 def log_gateway_error(

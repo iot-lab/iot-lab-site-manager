@@ -1,4 +1,5 @@
 import logging
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -21,11 +22,19 @@ class SshSession:
     def run(self, cmd: str) -> tuple[int, str]:
         """Execute a command, return its exit status and combined
         stdout+stderr as string."""
+        started = time.monotonic()
         _, stdout, stderr = self._client.exec_command(cmd)
         out_lines = [f"input: {ln.rstrip()}" for ln in stdout.readlines()]
         err_lines = [f"err: {ln.rstrip()}" for ln in stderr.readlines()]
         result = err_lines + out_lines
         exit_status = stdout.channel.recv_exit_status()
+        logger.debug(
+            "SSH %s: %s: exit %d in %.1fs",
+            self._host,
+            cmd,
+            exit_status,
+            time.monotonic() - started,
+        )
         if exit_status != 0:
             # The callers go on (like the Java service did): this line is
             # the only trace of a failed firewall, distribution or script
@@ -67,12 +76,26 @@ class SshClient:
     def _connect(self, host: str) -> paramiko.SSHClient:
         client = paramiko.SSHClient()
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        client.connect(
-            hostname=host,
-            port=self.port,
-            username=self.user,
-            key_filename=self.private_key_path,
-        )
+        try:
+            client.connect(
+                hostname=host,
+                port=self.port,
+                username=self.user,
+                key_filename=self.private_key_path,
+            )
+        except Exception as exc:
+            # The callers report a failed command: this line tells it never
+            # ran (host down, refused key, wrong port)
+            logger.error(
+                "SSH connection to %s@%s:%d failed: %s (%s)",
+                self.user,
+                host,
+                self.port,
+                exc,
+                type(exc).__name__,
+            )
+            client.close()
+            raise
         return client
 
     @contextmanager

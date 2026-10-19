@@ -1,9 +1,12 @@
 import logging
 import threading
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 from app.core.config import Settings
+from app.core.log_context import log_context, short_name, submit
 from app.drivers.base import PoweredDriver, ResourceDriver
 from app.managers.experiment_manager import ExperimentManager
 from app.managers.firewall_manager import FirewallManager
@@ -15,6 +18,39 @@ from app.services.driver_registry import DriverRegistry
 from app.services.experiment_dao import ExperimentDao
 
 logger = logging.getLogger(__name__)
+
+# Timeout of the OAR server prologue and epilogue, which call the start and
+# the stop of the experiments (through the testbed manager): a start or a
+# stop taking longer gets the job in error or its nodes suspected
+_OAR_SCRIPT_TIMEOUT = 480
+_OAR_SCRIPT_WARNING = 0.8 * _OAR_SCRIPT_TIMEOUT
+
+
+@contextmanager
+def _phase(name: str) -> Iterator[None]:
+    """Log the duration of a phase of a start or a stop, and its failure"""
+    started = time.monotonic()
+    try:
+        yield
+    except Exception:
+        logger.error("%s failed after %.1fs", name, time.monotonic() - started)
+        raise
+    logger.info("%s done in %.1fs", name, time.monotonic() - started)
+
+
+def _log_total(action: str, started: float, result: CommandsResult) -> None:
+    """Final line of a start or a stop: duration and failed nodes, a warning
+    when close to the OAR prologue and epilogue timeout"""
+    elapsed = time.monotonic() - started
+    level = logging.WARNING if elapsed > _OAR_SCRIPT_WARNING else logging.INFO
+    logger.log(
+        level,
+        "%s done in %.1fs%s: %s",
+        action,
+        elapsed,
+        f" (OAR timeout {_OAR_SCRIPT_TIMEOUT}s)" if level == logging.WARNING else "",
+        result.summary(),
+    )
 
 
 class ExperimentService:
@@ -53,55 +89,20 @@ class ExperimentService:
         firmware_files: dict[str, bytes],
     ) -> CommandsResult:
         """Start an experiment given its JSON description and firmware bytes."""
+        with log_context(exp=exp_id):
+            return self._start_experiment(exp_id, exp_site_data, firmware_files)
+
+    def _start_experiment(
+        self,
+        exp_id: int,
+        exp_site_data: bytes,
+        firmware_files: dict[str, bytes],
+    ) -> CommandsResult:
+        started = time.monotonic()
         try:
             exp_site = ExperimentSite.model_validate_json(exp_site_data)
-            self._dao.save_experiment_site(exp_id, exp_site)
-            self._dao.create_user_exp_dir(exp_id, exp_site.owner)
-
-            resources = self._registry.get_drivers_for(exp_site.nodes)
-            logger.info(
-                "Start experiment %d (%s): %d node(s), %d with a driver, "
-                "%d file(s), %d profile(s)",
-                exp_id,
-                exp_site.owner,
-                len(exp_site.nodes),
-                len(resources),
-                len(firmware_files),
-                len(exp_site.profiles or {}),
-            )
-
-            # Build exp_files table: (type, name) → bytes
-            exp_files: dict[tuple[str, str], bytes] = {}
-            if exp_site.profiles:
-                for profile in exp_site.profiles.values():
-                    exp_files[("profile", profile.profilename)] = (
-                        profile.model_dump_json().encode()
-                    )
-            if exp_site.firmwareassociations:
-                for fa in exp_site.firmwareassociations:
-                    if fa.firmwarename in firmware_files:
-                        exp_files[("firmware", fa.firmwarename)] = firmware_files[
-                            fa.firmwarename
-                        ]
-
-            with self._shared_files_lock:
-                self._linux_distribution_manager.setup(
-                    exp_id, exp_site.owner, resources
-                )
-                self._firewall_manager.setup(exp_id, exp_site.owner, resources)
-
-            cmd_result = self._experiment_manager.start_experiment(
-                resources, exp_id, exp_site, exp_files
-            )
-
-            # Script runner setup
-            script_files = self._extract_script_files(
-                exp_site.siteassociations, firmware_files
-            )
-            if script_files:
-                self._script_run_manager.setup(exp_id, exp_site.owner, script_files)
-
-            return cmd_result
+            with log_context(user=exp_site.owner):
+                return self._start_phases(exp_id, exp_site, firmware_files, started)
         except Exception:
             logger.exception("start_experiment failed for exp %d", exp_id)
             try:
@@ -110,6 +111,67 @@ class ExperimentService:
             except Exception:
                 return CommandsResult([CommandResult("unknown", 1)])
 
+    def _start_phases(
+        self,
+        exp_id: int,
+        exp_site: ExperimentSite,
+        firmware_files: dict[str, bytes],
+        started: float,
+    ) -> CommandsResult:
+        with _phase("experiment directories"):
+            self._dao.save_experiment_site(exp_id, exp_site)
+            self._dao.create_user_exp_dir(exp_id, exp_site.owner)
+
+        resources = self._registry.get_drivers_for(exp_site.nodes)
+        logger.info(
+            "Start experiment %d (%s): %d node(s), %d with a driver, "
+            "%d file(s), %d profile(s)",
+            exp_id,
+            exp_site.owner,
+            len(exp_site.nodes),
+            len(resources),
+            len(firmware_files),
+            len(exp_site.profiles or {}),
+        )
+
+        # Build exp_files table: (type, name) → bytes
+        exp_files: dict[tuple[str, str], bytes] = {}
+        if exp_site.profiles:
+            for profile in exp_site.profiles.values():
+                exp_files[("profile", profile.profilename)] = (
+                    profile.model_dump_json().encode()
+                )
+        if exp_site.firmwareassociations:
+            for fa in exp_site.firmwareassociations:
+                if fa.firmwarename in firmware_files:
+                    exp_files[("firmware", fa.firmwarename)] = firmware_files[
+                        fa.firmwarename
+                    ]
+
+        with self._shared_files_lock:
+            with _phase("Linux distribution setup"):
+                self._linux_distribution_manager.setup(
+                    exp_id, exp_site.owner, resources
+                )
+            with _phase("firewall setup"):
+                self._firewall_manager.setup(exp_id, exp_site.owner, resources)
+
+        with _phase("nodes start"):
+            cmd_result = self._experiment_manager.start_experiment(
+                resources, exp_id, exp_site, exp_files
+            )
+
+        # Script runner setup
+        script_files = self._extract_script_files(
+            exp_site.siteassociations, firmware_files
+        )
+        if script_files:
+            with _phase("script setup"):
+                self._script_run_manager.setup(exp_id, exp_site.owner, script_files)
+
+        _log_total(f"Start experiment {exp_id}", started, cmd_result)
+        return cmd_result
+
     def stop_experiment(self, exp_id: int) -> CommandsResult:
         """Stop an experiment on this site.
 
@@ -117,26 +179,16 @@ class ExperimentService:
         known is reported as a failed result for every node so the testbed
         manager epilogue keeps going; only an unknown experiment raises.
         """
+        with log_context(exp=exp_id):
+            return self._stop_experiment(exp_id)
+
+    def _stop_experiment(self, exp_id: int) -> CommandsResult:
+        started = time.monotonic()
         exp_site: ExperimentSite | None = None
         try:
             exp_site = self._dao.get_experiment_site(exp_id)
-            resources = self._registry.get_drivers_for(exp_site.nodes)
-
-            self._script_run_manager.teardown(exp_id)
-            cmd_result = self._experiment_manager.stop_experiment(
-                resources, exp_id, exp_site
-            )
-
-            with self._shared_files_lock:
-                self._firewall_manager.teardown(exp_id, exp_site.owner, resources)
-                time.sleep(5)
-                self._linux_distribution_manager.teardown(
-                    exp_id, exp_site.owner, resources
-                )
-
-            return self._boot_idle_after_teardown(
-                resources, cmd_result, exp_id, exp_site.owner
-            )
+            with log_context(user=exp_site.owner):
+                return self._stop_phases(exp_id, exp_site, started)
         except Exception:
             logger.exception("stop_experiment failed for exp %d", exp_id)
             if exp_site is None:
@@ -149,6 +201,41 @@ class ExperimentService:
                 logger.exception(
                     "Could not delete experiment site files for %d", exp_id
                 )
+
+    def _stop_phases(
+        self, exp_id: int, exp_site: ExperimentSite, started: float
+    ) -> CommandsResult:
+        resources = self._registry.get_drivers_for(exp_site.nodes)
+        logger.info(
+            "Stop experiment %d (%s): %d node(s), %d with a driver",
+            exp_id,
+            exp_site.owner,
+            len(exp_site.nodes),
+            len(resources),
+        )
+
+        with _phase("script teardown"):
+            self._script_run_manager.teardown(exp_id)
+        with _phase("nodes stop"):
+            cmd_result = self._experiment_manager.stop_experiment(
+                resources, exp_id, exp_site
+            )
+
+        with self._shared_files_lock:
+            with _phase("firewall teardown"):
+                self._firewall_manager.teardown(exp_id, exp_site.owner, resources)
+            time.sleep(5)
+            with _phase("Linux distribution teardown"):
+                self._linux_distribution_manager.teardown(
+                    exp_id, exp_site.owner, resources
+                )
+
+        with _phase("idle boot of the nodes without gateway"):
+            result = self._boot_idle_after_teardown(
+                resources, cmd_result, exp_id, exp_site.owner
+            )
+        _log_total(f"Stop experiment {exp_id}", started, result)
+        return result
 
     @staticmethod
     def _boot_idle_after_teardown(
@@ -167,7 +254,17 @@ class ExperimentService:
         if not powered:
             return cmd_result
         with ThreadPoolExecutor(max_workers=len(powered)) as pool:
-            cycles = list(pool.map(lambda r: r.boot_idle(exp_id, owner), powered))
+            futures = [
+                submit(
+                    pool,
+                    r.boot_idle,
+                    exp_id,
+                    owner,
+                    node=short_name(r.network_address),
+                )
+                for r in powered
+            ]
+            cycles = [f.result() for f in futures]
         failed = {c.network_address for c in cycles if c.ret != 0}
         if not failed:
             return cmd_result

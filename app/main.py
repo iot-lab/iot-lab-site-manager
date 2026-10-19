@@ -18,8 +18,36 @@ configure_logging(settings.log_level)
 logger = logging.getLogger(__name__)
 
 
+def _log_settings() -> None:
+    """Effective configuration at startup (no secrets): the first thing to
+    check when a site manager misbehaves after a deployment"""
+    s = get_settings()
+    logger.info(
+        "Site manager for %s: OAR API %s, frontend %s:%d (%s), NFS %s, "
+        "power %s, log level %s",
+        s.site,
+        s.oar_api_url,
+        s.host_ssh,
+        s.ssh_port,
+        s.user_ssh,
+        s.host_nfs,
+        f"{s.power_ssh_user}@{s.host_power}:{s.power_ssh_port}"
+        if s.host_power
+        else "none",
+        s.log_level,
+    )
+    logger.info(
+        "Boot of the nodes without gateway: timeout %ds%s, delay %ds%s",
+        s.power_boot_timeout,
+        f" ({s.power_boot_timeouts})" if s.power_boot_timeouts else "",
+        s.power_boot_delay,
+        f" ({s.power_boot_delays})" if s.power_boot_delays else "",
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _log_settings()
     logger.info("Loading driver registry from OAR API")
     registry = get_driver_registry()
     nodes_status_manager = NodesStatusManager(get_settings(), registry)

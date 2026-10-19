@@ -1,6 +1,9 @@
 import logging
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 
+from app.core.log_context import short_name, submit
 from app.drivers.base import ResourceDriver
 from app.schemas.experiment import ExperimentSite
 from app.schemas.result import CommandResult, CommandsResult
@@ -32,9 +35,9 @@ class ExperimentManager:
         exp_files: dict[tuple[str, str], bytes],
     ) -> CommandsResult:
         futures = {
-            self._pool.submit(
-                r.start_experiment, exp_id, exp_site, exp_files
-            ): r.network_address
+            self._submit(r, r.start_experiment, exp_id, exp_site, exp_files): (
+                r.network_address
+            )
             for r in resources
         }
         results = self._collect(futures, set(exp_site.nodes))
@@ -47,14 +50,37 @@ class ExperimentManager:
         exp_site: ExperimentSite,
     ) -> CommandsResult:
         futures = {
-            self._pool.submit(r.stop_experiment, exp_id, exp_site): r.network_address
+            self._submit(r, r.stop_experiment, exp_id, exp_site): r.network_address
             for r in resources
         }
         results = self._collect(futures, set(exp_site.nodes))
         return CommandsResult.merge(results, set(exp_site.nodes))
 
+    def _submit(self, resource: ResourceDriver, fn: Callable, *args):
+        """Run fn on the pool in the log context of the caller and of the
+        node, with its duration logged"""
+
+        name = getattr(fn, "__name__", "command")
+
+        def timed() -> CommandResult:
+            started = time.monotonic()
+            result = fn(*args)
+            logger.debug(
+                "%s: ret %d in %.1fs", name, result.ret, time.monotonic() - started
+            )
+            return result
+
+        return submit(self._pool, timed, node=short_name(resource.network_address))
+
     def _collect(self, futures: dict, all_nodes: set[str]) -> list[CommandResult]:
+        started = time.monotonic()
         done, not_done = wait(futures, timeout=_POOL_TIMEOUT)
+        logger.info(
+            "%d node(s) answered in %.1fs, %d without answer",
+            len(done),
+            time.monotonic() - started,
+            len(not_done),
+        )
         if not_done:
             logger.error(
                 "%d node(s) did not answer within %ds, reported failed: %s",

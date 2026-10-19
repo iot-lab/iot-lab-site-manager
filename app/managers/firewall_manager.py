@@ -1,6 +1,7 @@
 import logging
 import os
 import tempfile
+import time
 
 from app.clients.ssh_client import SshClient
 from app.core.config import Settings
@@ -59,13 +60,25 @@ class FirewallManager:
             exp_id, user_login, firewall_ports, append
         )
         remote_name = str(exp_id)
+        rules = sum(len(ports) for ports in firewall_ports)
+        started = time.monotonic()
         try:
             with self._ssh.session(self._host_ssh) as session:
                 session.sftp("/tmp", script_path, remote_name, 0o755)
-                session.exec(f"/tmp/{exp_id}")
+                status, _ = session.run(f"/tmp/{exp_id}")
                 session.exec(f"/bin/rm /tmp/{exp_id}")
         finally:
             os.unlink(script_path)
+        logger.log(
+            logging.INFO if status == 0 else logging.ERROR,
+            "Firewall: %s %d rule(s) for %s on %s: exit %d in %.1fs",
+            "added" if append else "removed",
+            rules,
+            user_login,
+            self._host_ssh,
+            status,
+            time.monotonic() - started,
+        )
 
     def setup(
         self, exp_id: int, user_login: str, resources: list[ResourceDriver]

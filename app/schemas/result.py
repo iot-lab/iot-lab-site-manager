@@ -19,6 +19,20 @@ class CommandsResult:
             bucket[r.network_address] = r.output
         return out
 
+    def failed_nodes(self) -> list[str]:
+        return sorted(r.network_address for r in self.results if r.ret != 0)
+
+    def summary(self, limit: int = 20) -> str:
+        """One line for the logs: "12 ok, 2 failed: m3-1, m3-7", the failed
+        nodes by their short name, at most limit of them"""
+        failed = [n.split(".")[0] for n in self.failed_nodes()]
+        line = f"{len(self.results) - len(failed)} ok, {len(failed)} failed"
+        if failed:
+            line += ": " + ", ".join(failed[:limit])
+            if len(failed) > limit:
+                line += f" (+{len(failed) - limit} more)"
+        return line
+
     @staticmethod
     def failed(nodes: set[str]) -> "CommandsResult":
         return CommandsResult([CommandResult(n, 1) for n in nodes])

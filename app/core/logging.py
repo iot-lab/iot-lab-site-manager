@@ -7,12 +7,16 @@ timestamped, applied to the root logger and to the uvicorn loggers, so that
 every line in the container log carries the date and time.
 
 The uvicorn access log is silenced: app.core.access_log writes a richer one
-(duration, login) through the application loggers.
+(duration, login, request id) through the application loggers.
+
+Each line carries its context (app.core.log_context): the request id, and
+the experiment and node the code works on, so that the lines of concurrent
+requests and of their worker threads can be told apart.
 """
 
 import logging.config
 
-LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(ctx)s%(message)s"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -23,10 +27,14 @@ def logging_config(level: str = "INFO") -> dict:
         "formatters": {
             "default": {"format": LOG_FORMAT, "datefmt": DATE_FORMAT},
         },
+        "filters": {
+            "context": {"()": "app.core.log_context.ContextFilter"},
+        },
         "handlers": {
             "default": {
                 "class": "logging.StreamHandler",
                 "formatter": "default",
+                "filters": ["context"],
                 "stream": "ext://sys.stderr",
             },
         },

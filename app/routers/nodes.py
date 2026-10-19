@@ -79,7 +79,8 @@ async def _update_open_nodes(request: Request, service: NodesService) -> dict:
         binary,
         offset,
     )
-    logger.info("Nodes update results: %s", result.to_dict())
+    logger.info("Nodes update results: %s", result.summary())
+    logger.debug("Nodes update results (all): %s", result.to_dict())
     return _cmd_response(result)
 
 
@@ -96,7 +97,8 @@ async def _update_control_nodes(request: Request, service: NodesService) -> dict
     result = await run_in_threadpool(
         service.update_control_nodes, node_addresses, firmware_data, firmware_name
     )
-    logger.info("Admin nodes update results: %s", result.to_dict())
+    logger.info("Admin nodes update results: %s", result.summary())
+    logger.debug("Admin nodes update results (all): %s", result.to_dict())
     return _cmd_response(result)
 
 
@@ -113,7 +115,8 @@ async def _update_profile(request: Request, service: NodesService) -> dict:
     result = await run_in_threadpool(
         service.update_profile_control_nodes, nodes, profile
     )
-    logger.info("Nodes profile update results: %s", result.to_dict())
+    logger.info("Nodes profile update results: %s", result.summary())
+    logger.debug("Nodes profile update results (all): %s", result.to_dict())
     return _cmd_response(result)
 
 
@@ -143,7 +146,8 @@ async def _send_node_command(request: Request, service: NodesService) -> dict:
         )
     logger.info("Nodes %s: %d node(s)", cmd, len(nodes))
     result = await run_in_threadpool(getattr(service, method_name), nodes)
-    logger.info("Nodes %s results: %s", cmd, result.to_dict())
+    logger.info("Nodes %s results: %s", cmd, result.summary())
+    logger.debug("Nodes %s results (all): %s", cmd, result.to_dict())
     return _cmd_response(result)
 
 

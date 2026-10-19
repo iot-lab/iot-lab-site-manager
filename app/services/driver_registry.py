@@ -1,4 +1,5 @@
 import logging
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -87,11 +88,14 @@ class DriverRegistry:
                     new_drivers[addr] = driver
 
         self._drivers = new_drivers
+        by_type = Counter(type(d).__name__ for d in self._drivers.values())
         logger.info(
-            "DriverRegistry loaded %d drivers out of %d production resource(s) of %s",
+            "DriverRegistry loaded %d drivers out of %d production resource(s) "
+            "of %s: %s",
             len(self._drivers),
             len(eligible),
             self._site,
+            ", ".join(f"{name} {n}" for name, n in sorted(by_type.items())) or "none",
         )
         if not self._drivers:
             logger.error(
