@@ -175,7 +175,9 @@ def test_setup_pull_error(manager, monkeypatch, settings, user_log_dir):
     manager._client.pull.side_effect = OSError("connection refused")
     site = _exp_site(ImageAssociation(imagename=IMAGE, nodes=[ORIN]))
     assert manager.setup(42, site, [orin]) == {}
-    assert "pull failed, default image" in _user_log(settings)
+    assert "pull failed (OSError('connection refused')), default image" in _user_log(
+        settings
+    )
 
 
 def test_setup_node_without_flavour(manager, monkeypatch, settings, user_log_dir):

@@ -7,6 +7,11 @@ import paramiko
 
 logger = logging.getLogger(__name__)
 
+# Seconds to establish the TCP connection and the SSH session: a host
+# filtered by a firewall otherwise blocks the caller for the kernel TCP
+# timeout (about 130s), a large part of the OAR prologue (480s)
+CONNECT_TIMEOUT = 15
+
 
 class SshSession:
     """An open SSH connection on which several commands or uploads run."""
@@ -99,6 +104,9 @@ class SshClient:
                 port=self.port,
                 username=self.user,
                 key_filename=self.private_key_path,
+                timeout=CONNECT_TIMEOUT,
+                banner_timeout=CONNECT_TIMEOUT,
+                auth_timeout=CONNECT_TIMEOUT,
             )
         except Exception as exc:
             # The callers report a failed command: this line tells it never

@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.clients.rest_client import RestClient
-from app.clients.ssh_client import SshClient
+from app.clients.ssh_client import CONNECT_TIMEOUT, SshClient
 
 # --- RestClient ---
 
@@ -109,7 +109,13 @@ def test_ssh_exec_returns_output(ssh):
         result = ssh.exec_ssh("myhost", "echo hello")
     assert "hello" in result
     client_inst.connect.assert_called_once_with(
-        hostname="myhost", port=2222, username="root", key_filename="/root/.ssh/id_rsa"
+        hostname="myhost",
+        port=2222,
+        username="root",
+        key_filename="/root/.ssh/id_rsa",
+        timeout=CONNECT_TIMEOUT,
+        banner_timeout=CONNECT_TIMEOUT,
+        auth_timeout=CONNECT_TIMEOUT,
     )
     client_inst.close.assert_called_once()
 

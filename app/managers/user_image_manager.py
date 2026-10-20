@@ -95,9 +95,9 @@ class UserImageManager:
         started = time.monotonic()
         try:
             result = self._client.pull(owner, exp_id, flavour, image)
-        except Exception:
-            logger.exception("Pull of %s failed: default image", image)
-            _write(user_log, f"{image}: pull failed, default image")
+        except Exception as exc:
+            logger.exception("Pull of %s failed: default image: %r", image, exc)
+            _write(user_log, f"{image}: pull failed ({exc!r}), default image")
             return None
         elapsed = time.monotonic() - started
         if result.path is not None:
