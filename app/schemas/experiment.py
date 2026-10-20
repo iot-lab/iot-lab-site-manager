@@ -13,6 +13,13 @@ class ProfileAssociation(BaseModel):
     nodes: list[str]
 
 
+class ImageAssociation(BaseModel):
+    """Nodes booting an open Linux image of the user (OCI reference)"""
+
+    imagename: str
+    nodes: list[str]
+
+
 class ScriptAssociation(BaseModel):
     scriptname: str
     sites: list[str]
@@ -34,6 +41,7 @@ class ExperimentSite(BaseModel):
     duration: int
     firmwareassociations: list[FirmwareAssociation] | None = None
     profileassociations: list[ProfileAssociation] | None = None
+    imageassociations: list[ImageAssociation] | None = None
     profiles: dict[str, Profile] | None = None
     siteassociations: SiteAssociations | None = None
 
@@ -43,6 +51,14 @@ class ExperimentSite(BaseModel):
         for fa in self.firmwareassociations:
             if network_address in fa.nodes:
                 return fa.firmwarename
+        return None
+
+    def get_image_name(self, network_address: str) -> str | None:
+        if not self.imageassociations:
+            return None
+        for ia in self.imageassociations:
+            if network_address in ia.nodes:
+                return ia.imagename
         return None
 
     def get_profile(self, network_address: str) -> Profile | None:

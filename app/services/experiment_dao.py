@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 
@@ -37,6 +38,19 @@ class ExperimentDao:
             raise FileNotFoundError(f"Experiment site {exp_id} not found")
         with open(path) as f:
             return ExperimentSite.model_validate_json(f.read())
+
+    def save_user_images(self, exp_id: int, image_paths: dict[str, str]) -> None:
+        """Image path of the nodes booting an image of the user, for the stop"""
+        path = os.path.join(self._exp_dir(exp_id), f"{exp_id}.images.json")
+        with open(path, "w") as f:
+            json.dump(image_paths, f)
+
+    def get_user_images(self, exp_id: int) -> dict[str, str]:
+        path = os.path.join(self._exp_dir(exp_id), f"{exp_id}.images.json")
+        if not os.path.isfile(path):
+            return {}
+        with open(path) as f:
+            return dict(json.load(f))
 
     def delete_experiment_site_files(self, exp_id: int) -> None:
         import shutil  # noqa: PLC0415

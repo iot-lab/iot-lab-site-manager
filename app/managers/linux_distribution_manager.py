@@ -48,25 +48,40 @@ class LinuxDistributionManager:
                 )
 
     def _collect(
-        self, resources: list[ResourceDriver], action: str
+        self,
+        resources: list[ResourceDriver],
+        action: str,
+        image_paths: dict[str, str] | None = None,
     ) -> dict[str, list[str]]:
+        """Nodes by distribution command; the nodes booting an image of the
+        user (image_paths, by network address) get its path instead of their
+        distribution path"""
         dist: dict[str, list[str]] = defaultdict(list)
         for r in resources:
             if not isinstance(r, LinuxNodeDriver):
                 continue
             script, dist_path, ip = r.get_linux_distribution(action)
+            dist_path = (image_paths or {}).get(r.network_address, dist_path)
             key = f"{script} {dist_path}"
             dist[key].append(ip)
         return dist
 
     def setup(
-        self, exp_id: int, user_login: str, resources: list[ResourceDriver]
+        self,
+        exp_id: int,
+        user_login: str,
+        resources: list[ResourceDriver],
+        image_paths: dict[str, str] | None = None,
     ) -> None:
-        dist = self._collect(resources, "start")
+        dist = self._collect(resources, "start", image_paths)
         self._exec_distributions(exp_id, user_login, dist)
 
     def teardown(
-        self, exp_id: int, user_login: str, resources: list[ResourceDriver]
+        self,
+        exp_id: int,
+        user_login: str,
+        resources: list[ResourceDriver],
+        image_paths: dict[str, str] | None = None,
     ) -> None:
-        dist = self._collect(resources, "stop")
+        dist = self._collect(resources, "stop", image_paths)
         self._exec_distributions(exp_id, user_login, dist)

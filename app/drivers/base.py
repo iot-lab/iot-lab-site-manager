@@ -68,6 +68,11 @@ class LinuxNodeDriver(ABC):
     """Open Linux node: its root filesystem is set up and torn down by the
     Linux distribution scripts of the NFS host (LinuxDistributionManager)."""
 
+    # Flavour of the root filesystem images the node boots
+    # (Settings.user_image_flavours, set by the driver registry), None if
+    # it can't boot an image of the user
+    user_image_flavour: str | None = None
+
     @abstractmethod
     def get_linux_distribution(self, action: str) -> tuple[str, str, str]:
         """Return (script_path, distribution_path, ip_address)."""

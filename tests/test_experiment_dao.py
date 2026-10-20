@@ -112,9 +112,7 @@ def test_get_firmware_reads_file(dao, tmp_path):
     assert data == b"\x7fELF"
 
 
-def test_create_user_exp_dir_sets_group_and_mode(
-    dao, exp_site, tmp_path, monkeypatch
-):
+def test_create_user_exp_dir_sets_group_and_mode(dao, exp_site, tmp_path, monkeypatch):
     """Directories get mode 770 and the numeric users gid (no NSS needed)."""
     chowns = []
     monkeypatch.setattr(

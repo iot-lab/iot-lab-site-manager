@@ -7,7 +7,7 @@ import httpx
 from app.clients.power_client import PowerClient
 from app.core.config import Settings
 from app.drivers.a8 import A8Driver
-from app.drivers.base import PoweredDriver, ResourceDriver, WsnDriver
+from app.drivers.base import LinuxNodeDriver, PoweredDriver, ResourceDriver, WsnDriver
 from app.drivers.custom import CustomDriver
 from app.drivers.m3 import M3Driver
 from app.drivers.nodecustom import NodeCustomDriver
@@ -110,10 +110,14 @@ class DriverRegistry:
         camera = _flag(res.get("camera"))
         gw_type = res.get("gw_type") or ""
         try:
-            return addr, self._make_driver(addr, archi, mobile, camera, gw_type)
+            driver = self._make_driver(addr, archi, mobile, camera, gw_type)
         except Exception:
             logger.exception("Failed to create driver for %s", addr)
             return addr, None
+        if isinstance(driver, LinuxNodeDriver):
+            base = archi.split(":")[0].lower() if archi else ""
+            driver.user_image_flavour = self._settings.user_image_flavour(base)
+        return addr, driver
 
     def _make_driver(
         self,

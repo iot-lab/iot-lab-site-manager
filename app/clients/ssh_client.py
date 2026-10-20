@@ -48,6 +48,23 @@ class SshSession:
             )
         return exit_status, str(result)
 
+    def run_output(self, cmd: str) -> tuple[int, str, str]:
+        """Execute a command, return its exit status, stdout and stderr
+        (stdout is a result of the command, not a log)."""
+        started = time.monotonic()
+        _, stdout, stderr = self._client.exec_command(cmd)
+        out = stdout.read().decode(errors="replace")
+        err = stderr.read().decode(errors="replace")
+        exit_status = stdout.channel.recv_exit_status()
+        logger.debug(
+            "SSH %s: %s: exit %d in %.1fs",
+            self._host,
+            cmd,
+            exit_status,
+            time.monotonic() - started,
+        )
+        return exit_status, out, err
+
     def sftp(
         self,
         remote_dir: str,
@@ -116,6 +133,12 @@ class SshClient:
         """Execute a single command via SSH, return its exit status too."""
         with self.session(host) as session:
             return session.run(cmd)
+
+    def exec_ssh_output(self, host: str, cmd: str) -> tuple[int, str, str]:
+        """Execute a single command via SSH, return its exit status, stdout
+        and stderr."""
+        with self.session(host) as session:
+            return session.run_output(cmd)
 
     def exec_sftp(
         self,

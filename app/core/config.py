@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     power_boot_timeouts: str = ""
     power_boot_delays: str = ""
 
+    # Open Linux images of the users: flavour of the root filesystem images
+    # booted per archi, "<archi>:<flavour>,...", e.g.
+    # "jetson-orin:jetson-orin,a8:debian-armhf" (iot-lab-install
+    # configure_site_manager, from open_linux_rootfs_targets). The nodes of
+    # the other archis boot their default image. The images are pulled on
+    # the site host (host_power, iotlab-site-command: user-image pull).
+    user_image_flavours: str = ""
+
     # Network interface for iptables OUTPUT rules
     network_interface: str = "eth0"
 
@@ -77,6 +85,10 @@ class Settings(BaseSettings):
         """Boot delay of the nodes of an archi without gateway"""
         return _per_archi(self.power_boot_delays, archi, self.power_boot_delay)
 
+    def user_image_flavour(self, archi: str) -> str | None:
+        """Flavour of the user images of an archi, None if it can't boot one"""
+        return _per_archi_str(self.user_image_flavours, archi)
+
     @property
     def frontend_ssh_name(self) -> str:
         return f"{self.site}.{self.dns_domain}"
@@ -99,6 +111,21 @@ def _per_archi(values: str, archi: str, default: int) -> int:
         if sep and name.strip().lower() == archi.lower():
             return int(value)
     return default
+
+
+def _per_archi_str(values: str, archi: str) -> str | None:
+    """Value of an archi in "<archi>:<value>,...", None if not listed.
+
+    >>> _per_archi_str("jetson-orin:jetson-orin, a8:debian-armhf", "a8")
+    'debian-armhf'
+    >>> _per_archi_str("a8:debian-armhf", "m3") is None
+    True
+    """
+    for item in values.split(","):
+        name, sep, value = item.strip().partition(":")
+        if sep and name.strip().lower() == archi.lower() and value.strip():
+            return value.strip()
+    return None
 
 
 @lru_cache

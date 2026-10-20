@@ -12,6 +12,7 @@ from app.managers.experiment_manager import ExperimentManager
 from app.managers.firewall_manager import FirewallManager
 from app.managers.linux_distribution_manager import LinuxDistributionManager
 from app.managers.script_run_manager import ScriptRunManager
+from app.managers.user_image_manager import UserImageManager
 from app.schemas.experiment import ExperimentSite, SiteAssociations
 from app.schemas.result import CommandResult, CommandsResult
 from app.services.driver_registry import DriverRegistry
@@ -63,8 +64,10 @@ class ExperimentService:
         script_run_manager: ScriptRunManager,
         driver_registry: DriverRegistry,
         experiment_dao: ExperimentDao,
+        user_image_manager: UserImageManager | None = None,
     ) -> None:
         self._settings = settings
+        self._user_image_manager = user_image_manager or UserImageManager(settings)
         self._experiment_manager = experiment_manager
         self._firewall_manager = firewall_manager
         self._linux_distribution_manager = linux_distribution_manager
@@ -148,10 +151,19 @@ class ExperimentService:
                         fa.firmwarename
                     ]
 
+        # Before the lock: a pull can take minutes
+        image_paths: dict[str, str] = {}
+        if exp_site.imageassociations:
+            with _phase("user images"):
+                image_paths = self._user_image_manager.setup(
+                    exp_id, exp_site, resources
+                )
+                self._dao.save_user_images(exp_id, image_paths)
+
         with self._shared_files_lock:
             with _phase("Linux distribution setup"):
                 self._linux_distribution_manager.setup(
-                    exp_id, exp_site.owner, resources
+                    exp_id, exp_site.owner, resources, image_paths
                 )
             with _phase("firewall setup"):
                 self._firewall_manager.setup(exp_id, exp_site.owner, resources)
@@ -226,8 +238,9 @@ class ExperimentService:
                 self._firewall_manager.teardown(exp_id, exp_site.owner, resources)
             time.sleep(5)
             with _phase("Linux distribution teardown"):
+                # the stop removes the images of the user
                 self._linux_distribution_manager.teardown(
-                    exp_id, exp_site.owner, resources
+                    exp_id, exp_site.owner, resources, self._dao.get_user_images(exp_id)
                 )
 
         with _phase("idle boot of the nodes without gateway"):
