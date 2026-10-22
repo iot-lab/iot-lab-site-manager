@@ -29,7 +29,9 @@ class Settings(BaseSettings):
     # OAR REST API
     oar_api_url: str = "http://localhost:8008"
 
-    # SSH settings (firewall + script runner connect to frontend over SSH)
+    # SSH settings (firewall + script runner connect to frontend over SSH).
+    # Empty: no frontend (local testbed, a single user): no firewall rules
+    # and no user scripts
     host_ssh: str = "localhost"
     user_ssh: str = "iotlab"
     ssh_port: int = 2222

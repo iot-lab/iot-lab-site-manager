@@ -177,7 +177,9 @@ class ExperimentService:
         script_files = self._extract_script_files(
             exp_site.siteassociations, firmware_files
         )
-        if script_files:
+        if script_files and not self._script_run_manager.enabled:
+            logger.warning("No frontend: script of experiment %d not run", exp_id)
+        elif script_files:
             with _phase("script setup"):
                 self._script_run_manager.setup(exp_id, exp_site.owner, script_files)
 

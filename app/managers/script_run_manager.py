@@ -9,6 +9,10 @@ from app.core.user_dirs import user_exp_path
 logger = logging.getLogger(__name__)
 
 
+class ScriptRunnerDisabledError(RuntimeError):
+    """No frontend to run the user scripts on (local testbed)"""
+
+
 class ScriptRunManager:
     """Manages user experiment scripts on the frontend SSH host."""
 
@@ -23,6 +27,11 @@ class ScriptRunManager:
         self._script_conf_path = self._script_run_path + "etc/"
         self._run_script = settings.script_tools_path + "run_script"
         self._ssh = SshClient("root", settings.ssh_private_key_path, settings.ssh_port)
+
+    @property
+    def enabled(self) -> bool:
+        """False without frontend (local testbed): no user scripts"""
+        return bool(self._host_ssh)
 
     def _create_dirs(self, session) -> None:
         session.exec(f"mkdir -p {self._script_user_path} {self._script_conf_path}")
@@ -75,6 +84,10 @@ class ScriptRunManager:
         """
         if "script" not in script_files:
             return
+        if not self.enabled:
+            raise ScriptRunnerDisabledError(
+                "no frontend: user scripts are not supported"
+            )
         with self._ssh.session(self._host_ssh) as session:
             self._create_dirs(session)
             # cleanup if we have already run a script
@@ -138,10 +151,16 @@ class ScriptRunManager:
         session.exec(f"/bin/rm -f {self._script_conf_path}{exp_id}")
 
     def teardown(self, exp_id: int) -> None:
+        if not self.enabled:
+            return
         with self._ssh.session(self._host_ssh) as session:
             self._teardown(session, exp_id)
 
     def get_status(self, exp_id: int) -> str:
+        if not self.enabled:
+            raise ScriptRunnerDisabledError(
+                "no frontend: user scripts are not supported"
+            )
         return self._ssh.exec_ssh(self._host_ssh, f"{self._run_script} status {exp_id}")
 
     @staticmethod

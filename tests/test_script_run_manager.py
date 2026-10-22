@@ -223,3 +223,22 @@ def test_get_status_returns_ssh_output(manager):
     cmd = manager._ssh.exec_ssh.call_args[0][1]
     assert "status" in cmd
     assert "42" in cmd
+
+
+def test_no_frontend_refuses_scripts(settings):
+    """Empty HOST_SSH (local testbed): no user scripts, no SSH"""
+    from app.managers.script_run_manager import ScriptRunnerDisabledError
+
+    settings.host_ssh = ""
+    with patch("app.managers.script_run_manager.SshClient"):
+        manager = ScriptRunManager(settings)
+    manager._ssh = MagicMock()
+    assert not manager.enabled
+    with pytest.raises(ScriptRunnerDisabledError):
+        manager.setup(42, "alice", {"script": ("run.sh", b"#!/bin/sh")})
+    with pytest.raises(ScriptRunnerDisabledError):
+        manager.get_status(42)
+    manager.setup(42, "alice", {})
+    manager.teardown(42)
+    manager._ssh.session.assert_not_called()
+    manager._ssh.exec_ssh.assert_not_called()

@@ -243,6 +243,19 @@ def test_start_experiment_with_script_runs_setup(service, exp_site, mock_dao):
     service._script_run_manager.setup.assert_called_once()
 
 
+def test_start_experiment_without_frontend_skips_script(service, exp_site, mock_dao):
+    """No frontend (local testbed): the experiment starts, its script is not run"""
+    from app.schemas.experiment import ScriptAssociation, SiteAssociations
+
+    exp_site.siteassociations = SiteAssociations(
+        script=[ScriptAssociation(scriptname="run.sh", sites=["grenoble"])]
+    )
+    service._script_run_manager.enabled = False
+    mock_dao.save_experiment_site.return_value = None
+    service.start_experiment(42, _site_json(exp_site), {"run.sh": b"#!/bin/sh"})
+    service._script_run_manager.setup.assert_not_called()
+
+
 def test_stop_experiment_delete_fails_silently(service, mock_dao):
     """delete_experiment_site_files failure is logged but does not re-raise."""
     mock_dao.delete_experiment_site_files.side_effect = OSError("permission denied")

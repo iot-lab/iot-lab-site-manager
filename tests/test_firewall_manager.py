@@ -224,3 +224,18 @@ def test_failed_script_raised_to_every_experiment_in_it(manager):
     for thread in [first, *others]:
         thread.join(timeout=5)
     assert sorted(errors) == [(2, "connection lost"), (3, "connection lost")]
+
+
+def test_no_frontend_applies_no_rules(settings):
+    """Empty HOST_SSH (local testbed): no SSH, no rules"""
+    settings.host_ssh = ""
+    with patch("app.managers.firewall_manager.SshClient"):
+        manager = FirewallManager(settings)
+    manager._ssh = MagicMock()
+    resources = [_resource("10.0.0.1", [0])]
+    assert not manager.enabled
+    manager.setup(42, "alice", resources)
+    manager.teardown(42, "alice", resources)
+    manager.shutdown()
+    manager._ssh.session.assert_not_called()
+    manager._ssh.exec_ssh.assert_not_called()

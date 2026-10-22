@@ -132,20 +132,31 @@ class FirewallManager:
             change.batch,
         )
 
+    @property
+    def enabled(self) -> bool:
+        """False without frontend (local testbed): no rules to apply"""
+        return bool(self._host_ssh)
+
     def setup(
         self, exp_id: int, user_login: str, resources: list[ResourceDriver]
     ) -> None:
+        if not self.enabled:
+            return
         ports = [r.get_firewall_ports() for r in resources]
         self._apply(exp_id, user_login, ports, append=True)
 
     def teardown(
         self, exp_id: int, user_login: str, resources: list[ResourceDriver]
     ) -> None:
+        if not self.enabled:
+            return
         ports = [r.get_firewall_ports() for r in resources]
         self._apply(exp_id, user_login, ports, append=False)
 
     def shutdown(self) -> None:
         self._ssh.close()
+        if not self.enabled:
+            return
         try:
             self._ssh.exec_ssh(self._host_ssh, "/etc/init.d/iptables restart")
         except Exception:

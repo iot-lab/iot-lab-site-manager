@@ -24,13 +24,12 @@ def _log_settings() -> None:
     check when a site manager misbehaves after a deployment"""
     s = get_settings()
     logger.info(
-        "Site manager for %s: OAR API %s, frontend %s:%d (%s), NFS %s, "
-        "power %s, log level %s",
+        "Site manager for %s: OAR API %s, frontend %s, NFS %s, power %s, log level %s",
         s.site,
         s.oar_api_url,
-        s.host_ssh,
-        s.ssh_port,
-        s.user_ssh,
+        f"{s.host_ssh}:{s.ssh_port} ({s.user_ssh})"
+        if s.host_ssh
+        else "none (no firewall, no user scripts)",
         s.host_nfs,
         f"{s.power_ssh_user}@{s.host_power}:{s.power_ssh_port}"
         if s.host_power
