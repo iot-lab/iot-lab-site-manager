@@ -99,8 +99,11 @@ class A8Driver(WsnDriver, LinuxNodeDriver):
                 data = exp_files.get(("profile", profile.profilename))
                 if data:
                     files["profile"] = (profile.profilename, data)
+            # experiment token only for the nodes streaming their measures
+            token = exp_site.get_streaming_token(self._network_address)
+            data = {"token": token} if token else None
             path = f"exp/start/{exp_id}/{exp_site.owner}"
-            ret = self._rest.post_multipart(path, files, params)
+            ret = self._rest.post_multipart(path, files, params, data)
             return CommandResult(self._network_address, 0 if ret.get("ret") == 0 else 1)
         except Exception as exc:
             log_gateway_error(logger, "start_experiment", self._network_address, exc)

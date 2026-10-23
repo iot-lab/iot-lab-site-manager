@@ -80,12 +80,17 @@ class RestClient:
         path: str,
         files: dict[str, tuple[str, bytes]],
         params: dict[str, str] | None = None,
+        data: dict[str, str] | None = None,
     ) -> dict:
+        """Multipart POST: files, and form fields in data (not logged, unlike
+        the query string params)"""
         url = self._url(path)
         return self._timed(
             "POST",
             url,
-            lambda: self._client.post(url, files=files, params=params or {}),
+            lambda: self._client.post(
+                url, files=files, params=params or {}, data=data or None
+            ),
         )
 
     def delete(self, path: str) -> dict:

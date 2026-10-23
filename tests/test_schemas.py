@@ -159,3 +159,38 @@ def test_commands_result_summary():
     assert result.summary() == "1 ok, 2 failed: m3-2, m3-3"
     assert result.summary(limit=1) == "1 ok, 2 failed: m3-2 (+1 more)"
     assert CommandsResult([]).summary() == "0 ok, 0 failed"
+
+
+def _streaming_exp(outputs, token="tok-42"):
+    profile = M3Profile(profilename="p", power="dc", outputs=outputs)
+    return ExperimentSite(
+        owner="user1",
+        nodes=["m3-1.grenoble.iot-lab.info", "m3-2.grenoble.iot-lab.info"],
+        duration=5,
+        profileassociations=[
+            ProfileAssociation(profilename="p", nodes=["m3-1.grenoble.iot-lab.info"])
+        ],
+        profiles={"p": profile},
+        token=token,
+    )
+
+
+def test_experiment_site_streaming_token():
+    exp = _streaming_exp(["oml", "streaming"])
+    assert exp.get_streaming_token("m3-1.grenoble.iot-lab.info") == "tok-42"
+    # no profile on this node
+    assert exp.get_streaming_token("m3-2.grenoble.iot-lab.info") is None
+    # no streaming output, no outputs, no token
+    node = "m3-1.grenoble.iot-lab.info"
+    assert _streaming_exp(["oml"]).get_streaming_token(node) is None
+    assert _streaming_exp(None).get_streaming_token(node) is None
+    assert _streaming_exp(["streaming"], token=None).get_streaming_token(node) is None
+
+
+def test_experiment_site_token_not_serialized():
+    exp = ExperimentSite.model_validate_json(
+        '{"owner": "user1", "nodes": [], "duration": 5, "token": "tok-42"}'
+    )
+    assert exp.token == "tok-42"
+    assert "tok-42" not in exp.model_dump_json()
+    assert "tok-42" not in repr(exp)

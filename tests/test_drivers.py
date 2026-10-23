@@ -5,7 +5,11 @@ import pytest
 from app.drivers.a8 import A8Driver
 from app.drivers.custom import CustomDriver
 from app.drivers.m3 import M3Driver
-from app.schemas.experiment import ExperimentSite, FirmwareAssociation
+from app.schemas.experiment import (
+    ExperimentSite,
+    FirmwareAssociation,
+    ProfileAssociation,
+)
 from app.schemas.profile import M3Profile
 
 # ---------------------------------------------------------------------------
@@ -150,8 +154,33 @@ def test_m3_start_experiment(m3):
     result = m3.start_experiment(42, exp_site, {})
     assert result.ret == 0
     m3._rest.post_multipart.assert_called_once()
-    path, files, params = m3._rest.post_multipart.call_args[0]
+    path, files, params = m3._rest.post_multipart.call_args[0][:3]
     assert path == "exp/start/42/user1"
+
+
+def test_m3_start_experiment_streaming_token(m3):
+    m3._rest = MagicMock()
+    m3._rest.post_multipart.return_value = {"ret": 0}
+    node = "m3-1.grenoble.iot-lab.info"
+    exp_site = ExperimentSite(
+        owner="user1",
+        nodes=[node],
+        duration=10,
+        profileassociations=[ProfileAssociation(profilename="p", nodes=[node])],
+        profiles={"p": M3Profile(profilename="p", power="dc", outputs=["streaming"])},
+        token="tok-42",
+    )
+    result = m3.start_experiment(42, exp_site, {("profile", "p"): b"{}"})
+    assert result.ret == 0
+    path, files, params, data = m3._rest.post_multipart.call_args[0]
+    assert data == {"token": "tok-42"}
+    # never in the query string
+    assert "tok-42" not in str(params)
+
+    # no token without the streaming output
+    exp_site.profiles["p"] = M3Profile(profilename="p", power="dc")
+    m3.start_experiment(42, exp_site, {("profile", "p"): b"{}"})
+    assert m3._rest.post_multipart.call_args[0][3] is None
 
 
 def test_m3_start_experiment_with_firmware(m3):
@@ -170,7 +199,7 @@ def test_m3_start_experiment_with_firmware(m3):
     )
     result = m3.start_experiment(42, exp_site, {("firmware", "fw.elf"): fw_data})
     assert result.ret == 0
-    _, files, _ = m3._rest.post_multipart.call_args[0]
+    _, files, _ = m3._rest.post_multipart.call_args[0][:3]
     assert "firmware" in files
 
 
@@ -192,7 +221,7 @@ def test_m3_start_experiment_with_profile_missing_data(m3):
     )
     result = m3.start_experiment(42, exp_site, {})
     assert result.ret == 0
-    _, files, _ = m3._rest.post_multipart.call_args[0]
+    _, files, _ = m3._rest.post_multipart.call_args[0][:3]
     assert "profile" not in files
 
 
@@ -217,7 +246,7 @@ def test_m3_start_experiment_with_profile_data(m3):
         42, exp_site, {("profile", "p1"): b'{"profilename":"p1"}'}
     )
     assert result.ret == 0
-    _, files, _ = m3._rest.post_multipart.call_args[0]
+    _, files, _ = m3._rest.post_multipart.call_args[0][:3]
     assert "profile" in files
 
 
@@ -251,7 +280,7 @@ def test_m3_update_open_node(m3):
     m3._rest.post_multipart.return_value = {"ret": 0}
     result = m3.update_open_node(b"\xff", "fw.elf")
     assert result.ret == 0
-    _, files, params = m3._rest.post_multipart.call_args[0]
+    _, files, params = m3._rest.post_multipart.call_args[0][:3]
     assert "firmware" in files
     assert params == {}
 
@@ -261,7 +290,7 @@ def test_m3_update_open_node_binary(m3):
     m3._rest.post_multipart.return_value = {"ret": 0}
     result = m3.update_open_node(b"\xff", "fw.bin", binary=True, offset=256)
     assert result.ret == 0
-    _, _, params = m3._rest.post_multipart.call_args[0]
+    _, _, params = m3._rest.post_multipart.call_args[0][:3]
     assert params["binary"] == "true"
     assert params["offset"] == "256"
 
@@ -397,7 +426,7 @@ def test_a8_start_experiment(a8):
     exp_site = _exp_site(["a8-1.grenoble.iot-lab.info"])
     result = a8.start_experiment(42, exp_site, {})
     assert result.ret == 0
-    path, _, _ = a8._rest.post_multipart.call_args[0]
+    path, _, _ = a8._rest.post_multipart.call_args[0][:3]
     assert path == "exp/start/42/user1"
 
 
@@ -419,7 +448,7 @@ def test_a8_start_experiment_with_profile_missing_data(a8):
     )
     result = a8.start_experiment(42, exp_site, {})
     assert result.ret == 0
-    _, files, _ = a8._rest.post_multipart.call_args[0]
+    _, files, _ = a8._rest.post_multipart.call_args[0][:3]
     assert "profile" not in files
 
 
@@ -492,7 +521,7 @@ def test_a8_start_experiment_with_profile_data(a8):
         42, exp_site, {("profile", "p1"): b'{"profilename":"p1"}'}
     )
     assert result.ret == 0
-    _, files, _ = a8._rest.post_multipart.call_args[0]
+    _, files, _ = a8._rest.post_multipart.call_args[0][:3]
     assert "profile" in files
 
 
@@ -642,7 +671,7 @@ def test_custom_start_experiment(custom):
     exp_site = _exp_site(["custom-1.grenoble.iot-lab.info"])
     result = custom.start_experiment(42, exp_site, {})
     assert result.ret == 0
-    path, _, _ = custom._rest.post_multipart.call_args[0]
+    path, _, _ = custom._rest.post_multipart.call_args[0][:3]
     assert path == "exp/start/42/user1"
 
 
@@ -676,7 +705,7 @@ def test_custom_start_experiment_with_firmware_and_profile(custom):
     }
     result = custom.start_experiment(42, exp_site, exp_files)
     assert result.ret == 0
-    _, files, _ = custom._rest.post_multipart.call_args[0]
+    _, files, _ = custom._rest.post_multipart.call_args[0][:3]
     assert "firmware" in files
     assert "profile" in files
 
@@ -697,7 +726,7 @@ def test_custom_start_experiment_firmware_missing_data(custom):
     )
     result = custom.start_experiment(42, exp_site, {})
     assert result.ret == 0
-    _, files, _ = custom._rest.post_multipart.call_args[0]
+    _, files, _ = custom._rest.post_multipart.call_args[0][:3]
     assert "firmware" not in files
 
 
@@ -721,7 +750,7 @@ def test_custom_start_experiment_profile_missing_data(custom):
     )
     result = custom.start_experiment(42, exp_site, {})
     assert result.ret == 0
-    _, files, _ = custom._rest.post_multipart.call_args[0]
+    _, files, _ = custom._rest.post_multipart.call_args[0][:3]
     assert "profile" not in files
 
 
@@ -810,7 +839,7 @@ def test_custom_update_open_node(custom):
     custom._rest.post_multipart.return_value = {"ret": 0}
     result = custom.update_open_node(b"\xff", "fw.elf")
     assert result.ret == 0
-    _, files, params = custom._rest.post_multipart.call_args[0]
+    _, files, params = custom._rest.post_multipart.call_args[0][:3]
     assert "firmware" in files
     assert params == {}
 
@@ -820,7 +849,7 @@ def test_custom_update_open_node_binary(custom):
     custom._rest.post_multipart.return_value = {"ret": 0}
     result = custom.update_open_node(b"\xff", "fw.bin", binary=True, offset=128)
     assert result.ret == 0
-    _, _, params = custom._rest.post_multipart.call_args[0]
+    _, _, params = custom._rest.post_multipart.call_args[0][:3]
     assert params["binary"] == "true"
     assert params["offset"] == "128"
 

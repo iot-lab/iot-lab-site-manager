@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.profile import Profile
 
@@ -44,6 +44,9 @@ class ExperimentSite(BaseModel):
     imageassociations: list[ImageAssociation] | None = None
     profiles: dict[str, Profile] | None = None
     siteassociations: SiteAssociations | None = None
+    # Experiment token, sent to the gateways streaming the measures. Never
+    # serialized (not in the saved experiment description) nor shown in logs.
+    token: str | None = Field(default=None, exclude=True, repr=False)
 
     def get_firmware_name(self, network_address: str) -> str | None:
         if not self.firmwareassociations:
@@ -60,6 +63,16 @@ class ExperimentSite(BaseModel):
             if network_address in ia.nodes:
                 return ia.imagename
         return None
+
+    def get_streaming_token(self, network_address: str) -> str | None:
+        """Experiment token for a node whose profile streams the measures"""
+        if not self.token:
+            return None
+        profile = self.get_profile(network_address)
+        outputs = getattr(profile, "outputs", None) if profile else None
+        if not isinstance(outputs, list) or "streaming" not in outputs:
+            return None
+        return self.token
 
     def get_profile(self, network_address: str) -> Profile | None:
         if not self.profileassociations or not self.profiles:
