@@ -344,8 +344,11 @@ def test_wait_node_up_quiet_delay(monkeypatch):
 
 
 def _exp_log_dir(tmp_path, exp_id=1):
+    """Home as home_users_sync makes it: ~/.iot-lab, link to ~/.senslab. The
+    log is written through the link, read in the real directory."""
     log_dir = tmp_path / "user1" / ".senslab" / str(exp_id) / "log"
     log_dir.mkdir(parents=True)
+    (tmp_path / "user1" / ".iot-lab").symlink_to(".senslab")
     return log_dir / "jetson-nano-1.log"
 
 

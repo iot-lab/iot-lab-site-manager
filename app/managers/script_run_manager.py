@@ -4,6 +4,7 @@ import tempfile
 
 from app.clients.ssh_client import SshClient
 from app.core.config import Settings
+from app.core.user_dirs import user_exp_path
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,9 @@ class ScriptRunManager:
             f"SCRIPT_PATH={self._script_user_path}{exp_id}",
             f"SCRIPT_NAME={script_name}",
             "SCRIPT_LOGFILE="
-            f"{self._users_home}{user_login}/.senslab/{exp_id}/run_script.log",
+            + os.path.join(
+                user_exp_path(self._users_home, user_login, exp_id), "run_script.log"
+            ),
         ]
         if script_config_name:
             lines.append(f"SCRIPT_CONFIG_PATH={self._script_user_path}{exp_id}-config")

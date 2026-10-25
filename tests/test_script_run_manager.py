@@ -81,7 +81,7 @@ def test_write_conf_file_contains_logfile_path(manager):
         assert "99" in content
         # Under USERS_HOME_PATH (the Java users.home.path), not a fixed /home
         home = manager._users_home
-        assert f"SCRIPT_LOGFILE={home}carol/.senslab/99/run_script.log" in content
+        assert f"SCRIPT_LOGFILE={home}carol/.iot-lab/99/run_script.log" in content
     finally:
         os.unlink(path)
 

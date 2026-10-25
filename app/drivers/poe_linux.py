@@ -6,6 +6,7 @@ import time
 from datetime import UTC, datetime
 
 from app.clients.power_client import PowerClient, wait_node_up
+from app.core.user_dirs import user_exp_log_path
 from app.drivers.a8 import _LINUX_DIST_PATH, _LINUX_SCRIPT_PATH
 from app.drivers.base import LinuxNodeDriver, PoweredDriver, ResourceDriver
 from app.schemas.experiment import ExperimentSite
@@ -21,7 +22,7 @@ DEFAULT_BOOT_DELAY = 150
 
 class NodeEventLog:
     """Power and boot events of a node, appended to <node>.log in the log
-    directory of the experiment of its user (.senslab/<exp id>/log).
+    directory of the experiment of its user (.iot-lab/<exp id>/log).
 
     The directory is created at the start of the experiment (ExperimentDao);
     the file is readable and writable by the users group, like it."""
@@ -132,9 +133,7 @@ class PoeLinuxNodeDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
         if not self._users_home or not owner:
             return None
         node = self._network_address.split(".")[0]
-        path = os.path.join(
-            self._users_home, owner, ".senslab", str(exp_id), "log", f"{node}.log"
-        )
+        path = user_exp_log_path(self._users_home, owner, exp_id, f"{node}.log")
         return NodeEventLog(path, self._users_gid)
 
     def _event(self, message: str) -> None:

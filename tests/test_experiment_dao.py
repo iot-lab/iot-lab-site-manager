@@ -85,9 +85,12 @@ def test_parse_site_associations_invalid_returns_none():
 def test_create_user_exp_dir_creates_subdirs(dao, exp_site, tmp_path):
     dao.save_experiment_site(42, exp_site)
     dao.create_user_exp_dir(42, "testuser")
-    base = tmp_path / "users" / "testuser" / ".senslab" / "42"
+    home = tmp_path / "users" / "testuser"
+    # the real directory and its ~/.iot-lab link, as home_users_sync
+    assert (home / ".senslab").is_dir() and not (home / ".senslab").is_symlink()
+    assert os.readlink(str(home / ".iot-lab")) == ".senslab"
     for sub in ("event", "sniffer", "consumption", "radio", "log"):
-        assert (base / sub).is_dir()
+        assert (home / ".senslab" / "42" / sub).is_dir()
 
 
 def test_create_user_exp_dir_creates_last_symlink(dao, exp_site, tmp_path):
@@ -119,13 +122,17 @@ def test_create_user_exp_dir_sets_group_and_mode(dao, exp_site, tmp_path, monkey
         os, "chown", lambda path, uid, gid: chowns.append((path, uid, gid))
     )
     dao.create_user_exp_dir(42, "testuser")
-    senslab = tmp_path / "users" / "testuser" / ".senslab"
+    home = tmp_path / "users" / "testuser"
+    senslab = home / ".senslab"
     base = senslab / "42"
     # .senslab, the experiment directory and its five subdirectories, so
     # that run_script can write the script log as the user (Java createDir)
     for d in (senslab, base, base / "log"):
         assert d.stat().st_mode & 0o777 == 0o770
-        assert (str(d), -1, dao._users_gid) in chowns
+    # the experiment directories through the ~/.iot-lab link
+    assert (str(senslab), -1, dao._users_gid) in chowns
+    for d in ("42", "42/log"):
+        assert (str(home / ".iot-lab" / d), -1, dao._users_gid) in chowns
     assert len(chowns) == 7
 
 
@@ -138,3 +145,23 @@ def test_create_user_exp_dir_survives_chown_failure(
     monkeypatch.setattr(os, "chown", _fail)
     dao.create_user_exp_dir(42, "testuser")
     assert (tmp_path / "users" / "testuser" / ".senslab" / "42" / "log").is_dir()
+
+
+def test_create_user_exp_dir_keeps_the_cron_link(dao, exp_site, tmp_path):
+    """A home set up by home_users_sync: its real directory and link kept"""
+    home = tmp_path / "users" / "testuser"
+    (home / ".senslab" / "41").mkdir(parents=True)
+    (home / ".iot-lab").symlink_to(".senslab")
+    dao.create_user_exp_dir(42, "testuser")
+    assert (home / ".senslab" / "41").is_dir()
+    assert (home / ".senslab" / "42" / "log").is_dir()
+    assert os.readlink(str(home / ".iot-lab" / "last")) == "42"
+
+
+def test_create_user_exp_dir_iot_lab_not_a_link(dao, exp_site, tmp_path, caplog):
+    """~/.iot-lab a real directory: used as is, reported"""
+    home = tmp_path / "users" / "testuser"
+    (home / ".iot-lab").mkdir(parents=True)
+    dao.create_user_exp_dir(42, "testuser")
+    assert (home / ".iot-lab" / "42" / "log").is_dir()
+    assert "is not a link" in caplog.text

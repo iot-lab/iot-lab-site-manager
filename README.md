@@ -96,7 +96,7 @@ variables:
 | `POWER_BOOT_TIMEOUT` | Seconds to wait for a node without gateway to answer after its power cycle, at the start and at the stop (`240`) |
 | `POWER_BOOT_DELAY` | Seconds without any packet to a node without gateway after its power cycle, before waiting for it (`150`): packets received while U-Boot hands over to Linux may hang the Jetson boot |
 | `POWER_BOOT_TIMEOUTS`, `POWER_BOOT_DELAYS` | Per archi values of the two above, `<archi>:<seconds>,...` (e.g. `jetson-nano:150,rpi4:10`), the others get the defaults |
-| `USER_IMAGE_FLAVOURS` | Open Linux images of the users: root filesystem flavour per archi, `<archi>:<flavour>,...` (e.g. `jetson-orin:jetson-orin,a8:debian-armhf`). The image of the experiment (`imageassociations`) is pulled on `HOST_POWER` (`user-image pull`); the nodes of the other archis, a too large, refused or failed image boot the default image, the reason in `.senslab/<exp>/log/user-image.log` |
+| `USER_IMAGE_FLAVOURS` | Open Linux images of the users: root filesystem flavour per archi, `<archi>:<flavour>,...` (e.g. `jetson-orin:jetson-orin,a8:debian-armhf`). The image of the experiment (`imageassociations`) is pulled on `HOST_POWER` (`user-image pull`); the nodes of the other archis, a too large, refused or failed image boot the default image, the reason in `~/.iot-lab/<exp>/log/user-image.log` (`~/.iot-lab` is the link of `home_users_sync` to the real directory `~/.senslab`) |
 | `EXPERIMENTS_HOME_PATH` | Path for experiment state files |
 | `USERS_HOME_PATH` | Path for user home directories |
 | `FIRMWARES_PATH` | Path for firmware storage |

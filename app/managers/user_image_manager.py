@@ -1,9 +1,9 @@
 import logging
-import os
 import time
 
 from app.clients.user_image_client import UserImageClient
 from app.core.config import Settings
+from app.core.user_dirs import user_exp_log_path
 from app.drivers.base import LinuxNodeDriver, ResourceDriver
 from app.drivers.poe_linux import NodeEventLog
 from app.schemas.experiment import ExperimentSite
@@ -23,7 +23,7 @@ class UserImageManager:
     the stop of the experiment (the stop removes it). The other nodes boot
     their default image: image too large, refused or failed pull, or a node
     that can't boot an image of the user. The user finds why in
-    .senslab/<exp id>/log/user-image.log."""
+    .iot-lab/<exp id>/log/user-image.log."""
 
     def __init__(self, settings: Settings) -> None:
         self._users_home = settings.users_home_path
@@ -42,9 +42,7 @@ class UserImageManager:
     def _user_log(self, exp_id: int, owner: str) -> NodeEventLog | None:
         if not self._users_home or not owner:
             return None
-        path = os.path.join(
-            self._users_home, owner, ".senslab", str(exp_id), "log", USER_IMAGE_LOG
-        )
+        path = user_exp_log_path(self._users_home, owner, exp_id, USER_IMAGE_LOG)
         return NodeEventLog(path, self._users_gid)
 
     def setup(

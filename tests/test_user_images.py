@@ -75,6 +75,8 @@ def user_log_dir(settings):
     import os
 
     os.makedirs(f"{settings.users_home_path}jdoe/.senslab/42/log")
+    # ~/.iot-lab, the link of home_users_sync, written through by the manager
+    os.symlink(".senslab", f"{settings.users_home_path}jdoe/.iot-lab")
 
 
 # ---- schema and settings ----

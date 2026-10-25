@@ -3,6 +3,7 @@ import logging
 import os
 
 from app.core.config import Settings
+from app.core.user_dirs import USER_DATA_DIR, USER_DATA_REAL_DIR, user_exp_path
 from app.schemas.experiment import ExperimentSite, SiteAssociations
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ class ExperimentDao:
         return path
 
     def _user_exp_path(self, user_login: str, exp_id: int) -> str:
-        return os.path.join(self._users_home, user_login, ".senslab", str(exp_id))
+        return user_exp_path(self._users_home, user_login, exp_id)
 
     # ---- ExperimentSite persistence ----
 
@@ -72,15 +73,22 @@ class ExperimentDao:
             logger.error("Cannot set permissions on %s: %s", dirpath, exc)
 
     def create_user_exp_dir(self, exp_id: int, user_login: str) -> None:
-        senslab = os.path.join(self._users_home, user_login, ".senslab")
+        home = os.path.join(self._users_home, user_login)
+        data_dir = os.path.join(home, USER_DATA_DIR)
         base = self._user_exp_path(user_login, exp_id)
-        # .senslab and the experiment directory too: run_script writes the
-        # script log in the latter as the user
-        self._create_dir(senslab)
+        # The real directory and its ~/.iot-lab link, as home_users_sync does
+        # (a new user the cron hasn't set up yet): the experiment directory
+        # is then written through the link. The experiment directory too:
+        # run_script writes the script log in it as the user.
+        self._create_dir(os.path.join(home, USER_DATA_REAL_DIR))
+        if not os.path.lexists(data_dir):
+            os.symlink(USER_DATA_REAL_DIR, data_dir)
+        elif not os.path.islink(data_dir):
+            logger.warning("%s is not a link to %s", data_dir, USER_DATA_REAL_DIR)
         self._create_dir(base)
         for sub in ("event", "sniffer", "consumption", "radio", "log"):
             self._create_dir(os.path.join(base, sub))
-        last_link = os.path.join(senslab, "last")
+        last_link = os.path.join(data_dir, "last")
         try:
             if os.path.lexists(last_link):
                 os.unlink(last_link)
