@@ -3,7 +3,7 @@ import logging
 import os
 
 from app.core.config import Settings
-from app.core.user_dirs import USER_DATA_DIR, USER_DATA_REAL_DIR, user_exp_path
+from app.core.user_dirs import open_dir, open_user_data_dir, user_exp_path
 from app.schemas.experiment import ExperimentSite, SiteAssociations
 
 logger = logging.getLogger(__name__)
@@ -62,44 +62,53 @@ class ExperimentDao:
 
     # ---- User experiment directory ----
 
-    def _create_dir(self, dirpath: str) -> None:
-        """Create a directory the user (group senslab) can write into, as the
-        Java createDir did: mode 770, users group."""
-        os.makedirs(dirpath, exist_ok=True)
+    def _set_perms(self, fd: int, label: str) -> None:
+        """A directory the user (group senslab) can write into, as the Java
+        createDir did: mode 770, users group."""
         try:
-            os.chmod(dirpath, 0o770)
-            os.chown(dirpath, -1, self._users_gid)
+            os.fchmod(fd, 0o770)
+            os.fchown(fd, -1, self._users_gid)
         except OSError as exc:
-            logger.error("Cannot set permissions on %s: %s", dirpath, exc)
+            logger.error("Cannot set permissions on %s: %s", label, exc)
 
     def create_user_exp_dir(self, exp_id: int, user_login: str) -> None:
-        home = os.path.join(self._users_home, user_login)
-        data_dir = os.path.join(home, USER_DATA_DIR)
+        """~/.iot-lab/<exp id>, its data directories and the last link.
+
+        Opened one directory at a time without following the links of the
+        user (app/core/user_dirs.py); the real directory and its ~/.iot-lab
+        link made if the home_users_sync cron hasn't yet. The experiment
+        directory too is writable by the users group: run_script writes the
+        script log in it as the user."""
         base = self._user_exp_path(user_login, exp_id)
-        # The real directory and its ~/.iot-lab link, as home_users_sync does
-        # (a new user the cron hasn't set up yet): the experiment directory
-        # is then written through the link. The experiment directory too:
-        # run_script writes the script log in it as the user.
-        self._create_dir(os.path.join(home, USER_DATA_REAL_DIR))
-        if not os.path.lexists(data_dir):
-            os.symlink(USER_DATA_REAL_DIR, data_dir)
-        elif not os.path.islink(data_dir):
-            logger.warning("%s is not a link to %s", data_dir, USER_DATA_REAL_DIR)
-        self._create_dir(base)
-        for sub in ("event", "sniffer", "consumption", "radio", "log"):
-            self._create_dir(os.path.join(base, sub))
-        last_link = os.path.join(data_dir, "last")
+        data_fd = open_user_data_dir(self._users_home, user_login, create=True)
         try:
-            if os.path.lexists(last_link):
-                os.unlink(last_link)
-            os.symlink(str(exp_id), last_link)
-        except Exception as exc:  # noqa: BLE001 - not needed to run the experiment
-            logger.error(
-                "Could not create 'last' symlink for %s exp %d: %s",
-                user_login,
-                exp_id,
-                exc,
-            )
+            self._set_perms(data_fd, os.path.dirname(base))
+            exp_fd = open_dir(data_fd, str(exp_id), create=True)
+            try:
+                self._set_perms(exp_fd, base)
+                for sub in ("event", "sniffer", "consumption", "radio", "log"):
+                    sub_fd = open_dir(exp_fd, sub, create=True)
+                    try:
+                        self._set_perms(sub_fd, os.path.join(base, sub))
+                    finally:
+                        os.close(sub_fd)
+            finally:
+                os.close(exp_fd)
+            try:
+                try:
+                    os.unlink("last", dir_fd=data_fd)
+                except FileNotFoundError:
+                    pass
+                os.symlink(str(exp_id), "last", dir_fd=data_fd)
+            except OSError as exc:  # not needed to run the experiment
+                logger.error(
+                    "Could not create 'last' symlink for %s exp %d: %s",
+                    user_login,
+                    exp_id,
+                    exc,
+                )
+        finally:
+            os.close(data_fd)
 
     # ---- Firmware / profile bytes from multipart ----
 

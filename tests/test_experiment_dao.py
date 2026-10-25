@@ -1,8 +1,10 @@
 import os
+import shutil
 
 import pytest
 
 from app.core.config import Settings
+from app.drivers.poe_linux import NodeEventLog
 from app.schemas.experiment import ExperimentSite
 from app.services.experiment_dao import ExperimentDao
 
@@ -23,7 +25,9 @@ def tmp_settings(tmp_path):
 
 
 @pytest.fixture
-def dao(tmp_settings):
+def dao(tmp_settings, tmp_path):
+    # the home of the user, made by the home_users_sync cron
+    (tmp_path / "users" / "testuser").mkdir(parents=True, exist_ok=True)
     return ExperimentDao(tmp_settings)
 
 
@@ -119,20 +123,18 @@ def test_create_user_exp_dir_sets_group_and_mode(dao, exp_site, tmp_path, monkey
     """Directories get mode 770 and the numeric users gid (no NSS needed)."""
     chowns = []
     monkeypatch.setattr(
-        os, "chown", lambda path, uid, gid: chowns.append((path, uid, gid))
+        os,
+        "fchown",
+        lambda fd, uid, gid: chowns.append((os.fstat(fd).st_ino, uid, gid)),
     )
     dao.create_user_exp_dir(42, "testuser")
-    home = tmp_path / "users" / "testuser"
-    senslab = home / ".senslab"
+    senslab = tmp_path / "users" / "testuser" / ".senslab"
     base = senslab / "42"
     # .senslab, the experiment directory and its five subdirectories, so
     # that run_script can write the script log as the user (Java createDir)
     for d in (senslab, base, base / "log"):
         assert d.stat().st_mode & 0o777 == 0o770
-    # the experiment directories through the ~/.iot-lab link
-    assert (str(senslab), -1, dao._users_gid) in chowns
-    for d in ("42", "42/log"):
-        assert (str(home / ".iot-lab" / d), -1, dao._users_gid) in chowns
+        assert (d.stat().st_ino, -1, dao._users_gid) in chowns
     assert len(chowns) == 7
 
 
@@ -142,7 +144,7 @@ def test_create_user_exp_dir_survives_chown_failure(
     def _fail(path, uid, gid):
         raise PermissionError("not allowed")
 
-    monkeypatch.setattr(os, "chown", _fail)
+    monkeypatch.setattr(os, "fchown", _fail)
     dao.create_user_exp_dir(42, "testuser")
     assert (tmp_path / "users" / "testuser" / ".senslab" / "42" / "log").is_dir()
 
@@ -158,10 +160,62 @@ def test_create_user_exp_dir_keeps_the_cron_link(dao, exp_site, tmp_path):
     assert os.readlink(str(home / ".iot-lab" / "last")) == "42"
 
 
-def test_create_user_exp_dir_iot_lab_not_a_link(dao, exp_site, tmp_path, caplog):
-    """~/.iot-lab a real directory: used as is, reported"""
+def test_create_user_exp_dir_iot_lab_not_a_link(dao, exp_site, tmp_path):
+    """~/.iot-lab a real directory: used as is"""
     home = tmp_path / "users" / "testuser"
     (home / ".iot-lab").mkdir(parents=True)
     dao.create_user_exp_dir(42, "testuser")
     assert (home / ".iot-lab" / "42" / "log").is_dir()
-    assert "is not a link" in caplog.text
+    assert not (home / ".senslab").exists()
+
+
+def test_create_user_exp_dir_links_of_the_user(dao, exp_site, tmp_path):
+    """Links of the user in place of the directories: replaced, never
+    followed (another home, the data of the site manager)"""
+    home = tmp_path / "users" / "testuser"
+    elsewhere = tmp_path / "users" / "victim"
+    elsewhere.mkdir()
+    (home / ".iot-lab").symlink_to(elsewhere)
+    dao.create_user_exp_dir(42, "testuser")
+    assert os.readlink(str(home / ".iot-lab")) == ".senslab"
+    assert not list(elsewhere.iterdir())
+
+    # .senslab itself, then the experiment directory and a data directory
+    (home / ".senslab" / "42" / "log").rmdir()
+    (home / ".senslab" / "42" / "log").symlink_to(elsewhere)
+    dao.create_user_exp_dir(42, "testuser")
+    assert (home / ".senslab" / "42" / "log").is_dir()
+    assert not (home / ".senslab" / "42" / "log").is_symlink()
+    assert not list(elsewhere.iterdir())
+
+    shutil.rmtree(home / ".senslab")
+    (home / ".senslab").symlink_to(elsewhere)
+    dao.create_user_exp_dir(43, "testuser")
+    assert (home / ".senslab").is_dir() and not (home / ".senslab").is_symlink()
+    assert not list(elsewhere.iterdir())
+
+
+def test_node_event_log_links_of_the_user(tmp_path):
+    """The node log is not written through a link of the user"""
+    home = tmp_path / "users" / "testuser"
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "42" / "log").mkdir(parents=True)
+    home.mkdir(parents=True)
+    (home / ".iot-lab").symlink_to(elsewhere)
+    log = NodeEventLog(
+        str(tmp_path / "users") + "/", "testuser", 42, "a8-1.log", os.getgid()
+    )
+    log.write("power on")
+    assert not list((elsewhere / "42" / "log").iterdir())
+
+    (home / ".iot-lab").unlink()
+    (home / ".senslab" / "42").mkdir(parents=True)
+    (home / ".senslab" / "42" / "log").symlink_to(elsewhere / "42" / "log")
+    (home / ".iot-lab").symlink_to(".senslab")
+    log.write("power on")
+    assert not list((elsewhere / "42" / "log").iterdir())
+
+    (home / ".senslab" / "42" / "log").unlink()
+    (home / ".senslab" / "42" / "log").mkdir()
+    log.write("power on")
+    assert "power on" in (home / ".senslab" / "42" / "log" / "a8-1.log").read_text()

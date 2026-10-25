@@ -6,7 +6,7 @@ import time
 from datetime import UTC, datetime
 
 from app.clients.power_client import PowerClient, wait_node_up
-from app.core.user_dirs import user_exp_log_path
+from app.core.user_dirs import check_name, open_user_exp_subdir, user_exp_log_path
 from app.drivers.a8 import _LINUX_DIST_PATH, _LINUX_SCRIPT_PATH
 from app.drivers.base import LinuxNodeDriver, PoweredDriver, ResourceDriver
 from app.schemas.experiment import ExperimentSite
@@ -25,10 +25,17 @@ class NodeEventLog:
     directory of the experiment of its user (.iot-lab/<exp id>/log).
 
     The directory is created at the start of the experiment (ExperimentDao);
-    the file is readable and writable by the users group, like it."""
+    the file is readable and writable by the users group, like it. Opened
+    without following the links of the user (app/core/user_dirs.py)."""
 
-    def __init__(self, path: str, gid: int) -> None:
-        self.path = path
+    def __init__(
+        self, users_home: str, owner: str, exp_id: int, name: str, gid: int
+    ) -> None:
+        self._users_home = users_home
+        self._owner = owner
+        self._exp_id = exp_id
+        self._name = name
+        self.path = user_exp_log_path(users_home, owner, exp_id, name)
         self._gid = gid
         self._lock = threading.Lock()
 
@@ -36,16 +43,23 @@ class NodeEventLog:
         stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
             with self._lock:
-                fd = os.open(
-                    self.path,
-                    os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW,
-                    0o660,
+                log_fd = open_user_exp_subdir(
+                    self._users_home, self._owner, self._exp_id, "log"
                 )
+                try:
+                    fd = os.open(
+                        check_name(self._name),
+                        os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW,
+                        0o660,
+                        dir_fd=log_fd,
+                    )
+                finally:
+                    os.close(log_fd)
                 with os.fdopen(fd, "a") as log:
                     if os.fstat(fd).st_size == 0:
                         os.fchown(fd, -1, self._gid)
                     log.write(f"{stamp} {message}\n")
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             logger.error("Cannot write the node log %s: %s", self.path, exc)
 
 
@@ -133,8 +147,9 @@ class PoeLinuxNodeDriver(ResourceDriver, LinuxNodeDriver, PoweredDriver):
         if not self._users_home or not owner:
             return None
         node = self._network_address.split(".")[0]
-        path = user_exp_log_path(self._users_home, owner, exp_id, f"{node}.log")
-        return NodeEventLog(path, self._users_gid)
+        return NodeEventLog(
+            self._users_home, owner, exp_id, f"{node}.log", self._users_gid
+        )
 
     def _event(self, message: str) -> None:
         if self._event_log is not None:

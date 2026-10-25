@@ -3,7 +3,6 @@ import time
 
 from app.clients.user_image_client import UserImageClient
 from app.core.config import Settings
-from app.core.user_dirs import user_exp_log_path
 from app.drivers.base import LinuxNodeDriver, ResourceDriver
 from app.drivers.poe_linux import NodeEventLog
 from app.schemas.experiment import ExperimentSite
@@ -42,8 +41,9 @@ class UserImageManager:
     def _user_log(self, exp_id: int, owner: str) -> NodeEventLog | None:
         if not self._users_home or not owner:
             return None
-        path = user_exp_log_path(self._users_home, owner, exp_id, USER_IMAGE_LOG)
-        return NodeEventLog(path, self._users_gid)
+        return NodeEventLog(
+            self._users_home, owner, exp_id, USER_IMAGE_LOG, self._users_gid
+        )
 
     def setup(
         self, exp_id: int, exp_site: ExperimentSite, resources: list[ResourceDriver]
