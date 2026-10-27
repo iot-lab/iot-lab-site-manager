@@ -75,9 +75,13 @@ class ExperimentService:
         self._registry = driver_registry
         self._dao = experiment_dao
         self._frontend = settings.frontend_ssh_name
-        # Serializes iptables and Linux distribution accesses across
-        # concurrent start/stop requests (synchronized(this) in Java)
-        self._shared_files_lock = threading.Lock()
+        # Serialize the iptables rules of the frontend and the Linux
+        # distribution scripts of the NFS host across concurrent start/stop
+        # requests (one synchronized(this) for both in Java): one lock each,
+        # so that one experiment's firewall does not wait for another's
+        # distribution
+        self._firewall_lock = threading.Lock()
+        self._distribution_lock = threading.Lock()
 
     def shutdown(self) -> None:
         """Mirror ExperimentServiceImpl @Invalidate: stop the pool and
@@ -160,13 +164,12 @@ class ExperimentService:
                 )
                 self._dao.save_user_images(exp_id, image_paths)
 
-        with self._shared_files_lock:
-            with _phase("Linux distribution setup"):
-                self._linux_distribution_manager.setup(
-                    exp_id, exp_site.owner, resources, image_paths
-                )
-            with _phase("firewall setup"):
-                self._firewall_manager.setup(exp_id, exp_site.owner, resources)
+        with _phase("Linux distribution setup"), self._distribution_lock:
+            self._linux_distribution_manager.setup(
+                exp_id, exp_site.owner, resources, image_paths
+            )
+        with _phase("firewall setup"), self._firewall_lock:
+            self._firewall_manager.setup(exp_id, exp_site.owner, resources)
 
         with _phase("nodes start"):
             cmd_result = self._experiment_manager.start_experiment(
@@ -233,15 +236,16 @@ class ExperimentService:
                 resources, exp_id, exp_site
             )
 
-        with self._shared_files_lock:
-            with _phase("firewall teardown"):
-                self._firewall_manager.teardown(exp_id, exp_site.owner, resources)
-            time.sleep(5)
-            with _phase("Linux distribution teardown"):
-                # the stop removes the images of the user
-                self._linux_distribution_manager.teardown(
-                    exp_id, exp_site.owner, resources, self._dao.get_user_images(exp_id)
-                )
+        with _phase("firewall teardown"), self._firewall_lock:
+            self._firewall_manager.teardown(exp_id, exp_site.owner, resources)
+        # Kept from Java, reason unknown; outside the locks it delays this
+        # experiment only, not the other stops
+        time.sleep(5)
+        with _phase("Linux distribution teardown"), self._distribution_lock:
+            # the stop removes the images of the user
+            self._linux_distribution_manager.teardown(
+                exp_id, exp_site.owner, resources, self._dao.get_user_images(exp_id)
+            )
 
         with _phase("idle boot of the nodes without gateway"):
             result = self._boot_idle_after_teardown(

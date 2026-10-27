@@ -322,3 +322,66 @@ def test_drivers_run_in_the_experiment_context(service, exp_site, mock_exp_manag
     )
     service.start_experiment(42, _site_json(exp_site), {})
     assert seen["ctx"] == "exp=42 user=user1"
+
+
+# ---------------------------------------------------------------------------
+# Concurrency: the stops of experiments ending together
+# ---------------------------------------------------------------------------
+
+
+def test_stop_sleeps_outside_the_locks(service):
+    """The 5 s wait of a stop does not hold the firewall or distribution lock:
+    the stops of other experiments go on meanwhile."""
+    held = []
+
+    def sleep(_seconds):
+        held.append(
+            (service._firewall_lock.locked(), service._distribution_lock.locked())
+        )
+
+    with patch("app.services.experiment_service.time.sleep", side_effect=sleep):
+        service.stop_experiment(42)
+    assert held == [(False, False)]
+
+
+def test_stops_run_concurrently(service):
+    """Two stops sleep at the same time instead of one after the other."""
+    import threading
+
+    sleeping = threading.Barrier(2, timeout=5)
+
+    with patch(
+        "app.services.experiment_service.time.sleep",
+        side_effect=lambda _seconds: sleeping.wait(),
+    ):
+        threads = [
+            threading.Thread(target=service.stop_experiment, args=(exp_id,))
+            for exp_id in (42, 43)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+    assert not sleeping.broken
+    assert service._firewall_manager.teardown.call_count == 2
+    assert service._linux_distribution_manager.teardown.call_count == 2
+
+
+def test_distribution_does_not_wait_for_the_firewall(service, exp_site):
+    """A start runs its Linux distribution setup while another experiment
+    holds the firewall lock."""
+    import threading
+
+    distributed = threading.Event()
+    service._linux_distribution_manager.setup.side_effect = lambda *_args: (
+        distributed.set()
+    )
+    with service._firewall_lock:
+        thread = threading.Thread(
+            target=service.start_experiment, args=(42, _site_json(exp_site), {})
+        )
+        thread.start()
+        assert distributed.wait(timeout=5)
+        service._firewall_manager.setup.assert_not_called()
+    thread.join(timeout=5)
+    service._firewall_manager.setup.assert_called_once()

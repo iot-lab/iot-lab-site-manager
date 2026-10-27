@@ -80,6 +80,15 @@ def test_rest_reuses_one_client_and_closes():
         instance.close.assert_called_once()
 
 
+def test_rest_clients_share_one_ssl_context():
+    """One SSL context for all the drivers, not one CA bundle per node."""
+    with patch("app.clients.rest_client.httpx.Client") as MockClient:
+        RestClient("http://host1:8080")
+        RestClient("http://host2:8080")
+    contexts = [call.kwargs["verify"] for call in MockClient.call_args_list]
+    assert contexts[0] is contexts[1]
+
+
 # --- SshClient ---
 
 

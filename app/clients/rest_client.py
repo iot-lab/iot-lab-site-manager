@@ -1,4 +1,5 @@
 import logging
+import ssl
 import time
 
 import httpx
@@ -14,6 +15,10 @@ _TIMEOUT = httpx.Timeout(
 # A gateway answering slower than this is logged: one slow gateway delays a
 # whole start or stop (all the nodes are waited for)
 _SLOW_CALL = 10.0  # seconds
+# One SSL context for all the clients: httpx builds one per client by
+# default (the CA bundle loaded each time, about 700 kB), one client per
+# node driver. The gateways are plain HTTP: the context is never used.
+_SSL_CONTEXT = ssl.create_default_context()
 
 
 class RestClient:
@@ -25,7 +30,7 @@ class RestClient:
 
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
-        self._client = httpx.Client(timeout=_TIMEOUT)
+        self._client = httpx.Client(timeout=_TIMEOUT, verify=_SSL_CONTEXT)
 
     def close(self) -> None:
         self._client.close()
