@@ -47,6 +47,12 @@ class LinuxDistributionManager:
                     time.monotonic() - started,
                 )
 
+    @staticmethod
+    def concerns(resources: list[ResourceDriver]) -> bool:
+        """True when some of the nodes boot a Linux distribution, the only
+        ones the setup and teardown act on."""
+        return any(isinstance(r, LinuxNodeDriver) for r in resources)
+
     def _collect(
         self,
         resources: list[ResourceDriver],

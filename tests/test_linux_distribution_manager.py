@@ -78,6 +78,14 @@ def test_collect_mixed_drivers(manager, monkeypatch):
     assert "stop.py" in key
 
 
+def test_concerns_only_linux_nodes(manager, monkeypatch):
+    m3 = _m3(monkeypatch, "m3-1.grenoble.iot-lab.info")
+    a8 = _a8(monkeypatch, "a8-1.grenoble.iot-lab.info", "10.0.0.1")
+    assert manager.concerns([m3]) is False
+    assert manager.concerns([m3, a8]) is True
+    assert manager.concerns([]) is False
+
+
 # ---------------------------------------------------------------------------
 # _exec_distributions — SSH command format
 # ---------------------------------------------------------------------------

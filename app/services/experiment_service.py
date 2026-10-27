@@ -238,9 +238,13 @@ class ExperimentService:
 
         with _phase("firewall teardown"), self._firewall_lock:
             self._firewall_manager.teardown(exp_id, exp_site.owner, resources)
-        # Kept from Java, reason unknown; outside the locks it delays this
-        # experiment only, not the other stops
-        time.sleep(5)
+        # Kept from Java (before the distribution teardown, reason unknown);
+        # outside the locks it delays this experiment only, not the other
+        # stops. Without Linux nodes the teardown does nothing: no wait, 5 s
+        # of the 13 s of the stop of a small experiment (benchmarks of
+        # 2026-10-27)
+        if self._linux_distribution_manager.concerns(resources):
+            time.sleep(5)
         with _phase("Linux distribution teardown"), self._distribution_lock:
             # the stop removes the images of the user
             self._linux_distribution_manager.teardown(

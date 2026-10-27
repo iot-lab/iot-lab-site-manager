@@ -385,3 +385,18 @@ def test_distribution_does_not_wait_for_the_firewall(service, exp_site):
         service._firewall_manager.setup.assert_not_called()
     thread.join(timeout=5)
     service._firewall_manager.setup.assert_called_once()
+
+
+def test_stop_without_linux_nodes_does_not_wait(service):
+    service._linux_distribution_manager.concerns.return_value = False
+    with patch("app.services.experiment_service.time.sleep") as sleep:
+        service.stop_experiment(42)
+    sleep.assert_not_called()
+    service._linux_distribution_manager.teardown.assert_called_once()
+
+
+def test_stop_with_linux_nodes_waits(service):
+    service._linux_distribution_manager.concerns.return_value = True
+    with patch("app.services.experiment_service.time.sleep") as sleep:
+        service.stop_experiment(42)
+    sleep.assert_called_once_with(5)
