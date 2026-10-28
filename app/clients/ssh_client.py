@@ -12,6 +12,19 @@ logger = logging.getLogger(__name__)
 # timeout (about 130s), a large part of the OAR prologue (480s)
 CONNECT_TIMEOUT = 15
 
+# Private keys by path, read once: paramiko reads and checks the key at
+# each connection given a key_filename (30 ms for RSA 2048, the GIL held),
+# most of the CPU of the site manager under load
+_KEYS: dict[str, paramiko.PKey] = {}
+
+
+def _private_key(path: str) -> paramiko.PKey:
+    key = _KEYS.get(path)
+    if key is None:
+        key = paramiko.PKey.from_path(path)
+        _KEYS[path] = key
+    return key
+
 
 class SshSession:
     """An open SSH connection on which several commands or uploads run."""
@@ -103,7 +116,9 @@ class SshClient:
                 hostname=host,
                 port=self.port,
                 username=self.user,
-                key_filename=self.private_key_path,
+                pkey=_private_key(self.private_key_path),
+                look_for_keys=False,
+                allow_agent=False,
                 timeout=CONNECT_TIMEOUT,
                 banner_timeout=CONNECT_TIMEOUT,
                 auth_timeout=CONNECT_TIMEOUT,

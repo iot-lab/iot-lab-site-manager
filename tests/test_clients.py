@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from app.clients import ssh_client
 from app.clients.rest_client import RestClient
 from app.clients.ssh_client import CONNECT_TIMEOUT, SshClient
 
@@ -94,6 +95,7 @@ def test_rest_clients_share_one_ssl_context():
 
 @pytest.fixture
 def ssh():
+    ssh_client._KEYS.clear()
     return SshClient("root", "/root/.ssh/id_rsa", port=2222)
 
 
@@ -121,12 +123,23 @@ def test_ssh_exec_returns_output(ssh):
         hostname="myhost",
         port=2222,
         username="root",
-        key_filename="/root/.ssh/id_rsa",
+        pkey=mock_para.PKey.from_path.return_value,
+        look_for_keys=False,
+        allow_agent=False,
         timeout=CONNECT_TIMEOUT,
         banner_timeout=CONNECT_TIMEOUT,
         auth_timeout=CONNECT_TIMEOUT,
     )
     client_inst.close.assert_called_once()
+
+
+def test_ssh_key_read_once(ssh):
+    with patch("app.clients.ssh_client.paramiko") as mock_para:
+        _mock_ssh_connect(mock_para, stdout_lines=["ok"])
+        ssh.exec_ssh("host1", "true")
+        ssh.exec_ssh("host2", "true")
+        SshClient("root", "/root/.ssh/id_rsa", port=2222).exec_ssh("host3", "true")
+    mock_para.PKey.from_path.assert_called_once_with("/root/.ssh/id_rsa")
 
 
 def test_ssh_exec_logs_on_nonzero(ssh, caplog):
