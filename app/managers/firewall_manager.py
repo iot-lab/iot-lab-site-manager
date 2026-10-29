@@ -1,6 +1,4 @@
 import logging
-import os
-import tempfile
 import time
 
 from app.clients.ssh_client import SshClient
@@ -25,6 +23,7 @@ class FirewallManager:
         firewall_ports: list[list[tuple[str, int]]],
         append: bool,
     ) -> str:
+        """The iptables commands of an experiment, a shell script."""
         action = "-A" if append else "-D"
         lines = ["#!/bin/sh", "IPTABLES=/sbin/iptables"]
         for resource_ports in firewall_ports:
@@ -39,15 +38,7 @@ class FirewallManager:
             f"$IPTABLES -D OUTPUT -o {iface} -j REJECT && "
             f"$IPTABLES -A OUTPUT -o {iface} -j REJECT"
         )
-        script = "\n".join(lines) + "\n"
-        fd, path = tempfile.mkstemp(suffix=f"_{exp_id}_iptables")
-        try:
-            with os.fdopen(fd, "w") as f:
-                f.write(script)
-        except Exception:
-            os.close(fd)
-            raise
-        return path
+        return "\n".join(lines) + "\n"
 
     def _apply(
         self,
@@ -56,19 +47,17 @@ class FirewallManager:
         firewall_ports: list[list[tuple[str, int]]],
         append: bool,
     ) -> None:
-        script_path = self._create_iptables_script(
+        """The rules on the frontend: the script on the standard input of
+        sh, over a connection kept open (the callers hold the firewall
+        lock): one round trip instead of a connection, an upload, the run
+        and a removal for each experiment."""
+        script = self._create_iptables_script(
             exp_id, user_login, firewall_ports, append
         )
-        remote_name = str(exp_id)
         rules = sum(len(ports) for ports in firewall_ports)
         started = time.monotonic()
-        try:
-            with self._ssh.session(self._host_ssh) as session:
-                session.sftp("/tmp", script_path, remote_name, 0o755)
-                status, _ = session.run(f"/tmp/{exp_id}")
-                session.exec(f"/bin/rm /tmp/{exp_id}")
-        finally:
-            os.unlink(script_path)
+        with self._ssh.kept_session(self._host_ssh) as session:
+            status, _ = session.run_script(script)
         logger.log(
             logging.INFO if status == 0 else logging.ERROR,
             "Firewall: %s %d rule(s) for %s on %s: exit %d in %.1fs",
@@ -93,6 +82,7 @@ class FirewallManager:
         self._apply(exp_id, user_login, ports, append=False)
 
     def shutdown(self) -> None:
+        self._ssh.close()
         try:
             self._ssh.exec_ssh(self._host_ssh, "/etc/init.d/iptables restart")
         except Exception:

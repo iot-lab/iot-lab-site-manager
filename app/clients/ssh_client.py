@@ -66,6 +66,33 @@ class SshSession:
             )
         return exit_status, str(result)
 
+    def run_script(self, script: str) -> tuple[int, str]:
+        """Run a shell script given on the standard input of sh (no file
+        to upload and remove: one round trip), return its exit status and
+        combined stdout+stderr as string."""
+        started = time.monotonic()
+        stdin, stdout, stderr = self._client.exec_command("sh -s")
+        stdin.write(script)
+        stdin.channel.shutdown_write()
+        out_lines = [f"input: {ln.rstrip()}" for ln in stdout.readlines()]
+        err_lines = [f"err: {ln.rstrip()}" for ln in stderr.readlines()]
+        exit_status = stdout.channel.recv_exit_status()
+        logger.debug(
+            "SSH %s: script of %d line(s): exit %d in %.1fs",
+            self._host,
+            script.count("\n"),
+            exit_status,
+            time.monotonic() - started,
+        )
+        if exit_status != 0:
+            logger.warning(
+                "SSH script failed on %s (exit %d): %s",
+                self._host,
+                exit_status,
+                err_lines or out_lines,
+            )
+        return exit_status, str(err_lines + out_lines)
+
     def run_output(self, cmd: str) -> tuple[int, str, str]:
         """Execute a command, return its exit status, stdout and stderr
         (stdout is a result of the command, not a log)."""
@@ -107,6 +134,8 @@ class SshClient:
         self.user = user
         self.private_key_path = private_key_path
         self.port = port
+        # connections kept open by kept_session, by host
+        self._kept: dict[str, paramiko.SSHClient] = {}
 
     def _connect(self, host: str) -> paramiko.SSHClient:
         client = paramiko.SSHClient()
@@ -146,6 +175,31 @@ class SshClient:
             yield SshSession(client, host)
         finally:
             client.close()
+
+    @contextmanager
+    def kept_session(self, host: str) -> Iterator[SshSession]:
+        """A connection kept open between the calls (no connection and
+        authentication each time), opened again when it was closed; closed
+        after an error. Not thread safe: for callers already serialized
+        (the firewall of the frontend, under its lock)."""
+        client = self._kept.pop(host, None)
+        transport = client.get_transport() if client is not None else None
+        if transport is None or not transport.is_active():
+            if client is not None:
+                client.close()
+            client = self._connect(host)
+        try:
+            yield SshSession(client, host)
+        except BaseException:
+            client.close()
+            raise
+        self._kept[host] = client
+
+    def close(self) -> None:
+        """Close the connections kept."""
+        for client in self._kept.values():
+            client.close()
+        self._kept.clear()
 
     def exec_ssh(self, host: str, cmd: str) -> str:
         """Execute a single command via SSH."""

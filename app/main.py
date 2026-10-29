@@ -1,6 +1,7 @@
 import logging
 from contextlib import asynccontextmanager
 
+import anyio
 from fastapi import FastAPI
 
 from app.core.access_log import AccessLogMiddleware
@@ -48,6 +49,10 @@ def _log_settings() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _log_settings()
+    # the routes run the blocking start and stop in these threads
+    anyio.to_thread.current_default_thread_limiter().total_tokens = (
+        get_settings().request_threads
+    )
     logger.info("Loading driver registry from OAR API")
     registry = get_driver_registry()
     nodes_status_manager = NodesStatusManager(get_settings(), registry)

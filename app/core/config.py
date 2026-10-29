@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     # Level of the application loggers (uvicorn's stay at INFO)
     log_level: str = "INFO"
 
+    # Threads running the requests that block (the start and stop of the
+    # experiments: SSH and gateway calls) at the same time; anyio's default
+    # is 40: under a burst of experiments the others waited for a thread
+    request_threads: int = 256
+
     # Site identity
     site: str = "localhost"
     dns_domain: str = "iot-lab.info"

@@ -288,3 +288,48 @@ def test_ssh_connection_failure_is_logged(ssh, caplog):
         "SSH connection to root@192.168.1.10:2222 failed: No route to host (OSError)"
     )
     client.close.assert_called_once()
+
+
+def test_ssh_kept_session_reused_until_closed(ssh):
+    with patch("app.clients.ssh_client.paramiko") as mock_para:
+        client_inst = _mock_ssh_connect(mock_para, stdout_lines=["ok"])
+        client_inst.get_transport.return_value.is_active.return_value = True
+        with ssh.kept_session("frontend") as session:
+            session.run("true")
+        with ssh.kept_session("frontend") as session:
+            session.run("true")
+        # one connection for both
+        client_inst.connect.assert_called_once()
+        client_inst.close.assert_not_called()
+        # closed by the server: opened again
+        client_inst.get_transport.return_value.is_active.return_value = False
+        with ssh.kept_session("frontend"):
+            pass
+        assert client_inst.connect.call_count == 2
+        ssh.close()
+        client_inst.close.assert_called()
+
+
+def test_ssh_kept_session_closed_after_an_error(ssh):
+    with patch("app.clients.ssh_client.paramiko") as mock_para:
+        client_inst = _mock_ssh_connect(mock_para)
+        client_inst.get_transport.return_value.is_active.return_value = True
+        with pytest.raises(RuntimeError):
+            with ssh.kept_session("frontend"):
+                raise RuntimeError("broken")
+        client_inst.close.assert_called_once()
+        with ssh.kept_session("frontend"):
+            pass
+        assert client_inst.connect.call_count == 2
+
+
+def test_ssh_run_script_on_stdin(ssh):
+    with patch("app.clients.ssh_client.paramiko") as mock_para:
+        client_inst = _mock_ssh_connect(mock_para, stdout_lines=["done"])
+        stdin = client_inst.exec_command.return_value[0]
+        with ssh.session("frontend") as session:
+            status, out = session.run_script("echo done\n")
+    client_inst.exec_command.assert_called_once_with("sh -s")
+    stdin.write.assert_called_once_with("echo done\n")
+    stdin.channel.shutdown_write.assert_called_once()
+    assert status == 0 and "done" in out
