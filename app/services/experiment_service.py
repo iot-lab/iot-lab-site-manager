@@ -75,12 +75,9 @@ class ExperimentService:
         self._registry = driver_registry
         self._dao = experiment_dao
         self._frontend = settings.frontend_ssh_name
-        # Serialize the iptables rules of the frontend and the Linux
-        # distribution scripts of the NFS host across concurrent start/stop
-        # requests (one synchronized(this) for both in Java): one lock each,
-        # so that one experiment's firewall does not wait for another's
-        # distribution
-        self._firewall_lock = threading.Lock()
+        # Serialize the Linux distribution scripts of the NFS host across
+        # concurrent start/stop requests (synchronized(this) in Java, with
+        # the firewall: FirewallManager serializes its scripts itself)
         self._distribution_lock = threading.Lock()
 
     def shutdown(self) -> None:
@@ -168,7 +165,7 @@ class ExperimentService:
             self._linux_distribution_manager.setup(
                 exp_id, exp_site.owner, resources, image_paths
             )
-        with _phase("firewall setup"), self._firewall_lock:
+        with _phase("firewall setup"):
             self._firewall_manager.setup(exp_id, exp_site.owner, resources)
 
         with _phase("nodes start"):
@@ -236,7 +233,7 @@ class ExperimentService:
                 resources, exp_id, exp_site
             )
 
-        with _phase("firewall teardown"), self._firewall_lock:
+        with _phase("firewall teardown"):
             self._firewall_manager.teardown(exp_id, exp_site.owner, resources)
         # Kept from Java (before the distribution teardown, reason unknown);
         # outside the locks it delays this experiment only, not the other

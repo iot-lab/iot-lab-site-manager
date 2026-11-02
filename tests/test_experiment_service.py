@@ -329,19 +329,17 @@ def test_drivers_run_in_the_experiment_context(service, exp_site, mock_exp_manag
 # ---------------------------------------------------------------------------
 
 
-def test_stop_sleeps_outside_the_locks(service):
-    """The 5 s wait of a stop does not hold the firewall or distribution lock:
-    the stops of other experiments go on meanwhile."""
+def test_stop_sleeps_outside_the_lock(service):
+    """The 5 s wait of a stop does not hold the distribution lock: the stops
+    of other experiments go on meanwhile."""
     held = []
 
     def sleep(_seconds):
-        held.append(
-            (service._firewall_lock.locked(), service._distribution_lock.locked())
-        )
+        held.append(service._distribution_lock.locked())
 
     with patch("app.services.experiment_service.time.sleep", side_effect=sleep):
         service.stop_experiment(42)
-    assert held == [(False, False)]
+    assert held == [False]
 
 
 def test_stops_run_concurrently(service):
@@ -367,24 +365,25 @@ def test_stops_run_concurrently(service):
     assert service._linux_distribution_manager.teardown.call_count == 2
 
 
-def test_distribution_does_not_wait_for_the_firewall(service, exp_site):
-    """A start runs its Linux distribution setup while another experiment
-    holds the firewall lock."""
+def test_firewall_not_serialized_by_the_service(service, exp_site):
+    """Two starts reach the firewall manager at the same time: it puts their
+    rules in one script on the frontend (FirewallManager)."""
     import threading
 
-    distributed = threading.Event()
-    service._linux_distribution_manager.setup.side_effect = lambda *_args: (
-        distributed.set()
-    )
-    with service._firewall_lock:
-        thread = threading.Thread(
-            target=service.start_experiment, args=(42, _site_json(exp_site), {})
+    together = threading.Barrier(2, timeout=5)
+    service._firewall_manager.setup.side_effect = lambda *_args: together.wait()
+    threads = [
+        threading.Thread(
+            target=service.start_experiment, args=(exp_id, _site_json(exp_site), {})
         )
+        for exp_id in (42, 43)
+    ]
+    for thread in threads:
         thread.start()
-        assert distributed.wait(timeout=5)
-        service._firewall_manager.setup.assert_not_called()
-    thread.join(timeout=5)
-    service._firewall_manager.setup.assert_called_once()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert not together.broken
+    assert service._firewall_manager.setup.call_count == 2
 
 
 def test_stop_without_linux_nodes_does_not_wait(service):

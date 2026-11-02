@@ -136,3 +136,91 @@ def test_shutdown_swallows_ssh_exception(manager):
     manager._ssh = MagicMock()
     manager._ssh.exec_ssh.side_effect = RuntimeError("unreachable")
     manager.shutdown()  # must not raise
+
+
+def test_concurrent_changes_share_a_script(manager):
+    """The experiments asking while a script runs go together in the next
+    one: each rule once, the REJECT rule moved once per script."""
+    import threading
+
+    session = _mock_session(manager)
+    first_running = threading.Event()
+    release = threading.Event()
+    scripts = []
+
+    def run_script(script):
+        scripts.append(script)
+        if len(scripts) == 1:
+            first_running.set()
+            release.wait(timeout=5)
+        return 0, ""
+
+    session.run_script.side_effect = run_script
+    first = threading.Thread(
+        target=manager.setup, args=(1, "alice", [_resource("10.0.0.1", [20000])])
+    )
+    first.start()
+    assert first_running.wait(timeout=5)
+    others = [
+        threading.Thread(
+            target=manager.setup,
+            args=(n, f"user{n}", [_resource(f"10.0.0.{n}", [20000])]),
+        )
+        for n in range(2, 7)
+    ]
+    for thread in others:
+        thread.start()
+    # all five waiting behind the first script
+    for _ in range(100):
+        if len(manager._pending) == 5:
+            break
+        threading.Event().wait(0.01)
+    release.set()
+    for thread in [first, *others]:
+        thread.join(timeout=5)
+    assert len(scripts) == 2
+    second = scripts[1]
+    for n in range(2, 7):
+        assert second.count(f"-A OUTPUT -d 10.0.0.{n} ") == 1
+    assert second.count("-j REJECT &&") == 1
+
+
+def test_failed_script_raised_to_every_experiment_in_it(manager):
+    import threading
+
+    session = _mock_session(manager)
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def run_script(script):
+        calls.append(script)
+        if len(calls) == 1:
+            started.set()
+            release.wait(timeout=5)
+            return 0, ""
+        raise OSError("connection lost")
+
+    session.run_script.side_effect = run_script
+    errors = []
+
+    def setup(n):
+        try:
+            manager.setup(n, "alice", [_resource(f"10.0.0.{n}", [20000])])
+        except OSError as exc:
+            errors.append((n, str(exc)))
+
+    first = threading.Thread(target=setup, args=(1,))
+    first.start()
+    assert started.wait(timeout=5)
+    others = [threading.Thread(target=setup, args=(n,)) for n in (2, 3)]
+    for thread in others:
+        thread.start()
+    for _ in range(100):
+        if len(manager._pending) == 2:
+            break
+        threading.Event().wait(0.01)
+    release.set()
+    for thread in [first, *others]:
+        thread.join(timeout=5)
+    assert sorted(errors) == [(2, "connection lost"), (3, "connection lost")]
