@@ -2,7 +2,9 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-COPY pyproject.toml README.md ./
+# LICENSE and NOTICE: AGPL, the license goes with every copy of the image
+# (and the license-files of pyproject.toml)
+COPY pyproject.toml README.md LICENSE NOTICE ./
 COPY app/ app/
 RUN pip install --no-cache-dir .
 
