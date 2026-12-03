@@ -231,3 +231,9 @@ hatch run uvicorn app.main:app --reload
 - **httpx** — sync HTTP client for gateway REST APIs
 - **paramiko** — SSH/SFTP client
 - **python-multipart** — multipart file upload support
+
+## License
+
+GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`), see
+[LICENSE](LICENSE) and [NOTICE](NOTICE). A modified version run as a network
+service must offer its source code to the users of the service.
