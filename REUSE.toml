@@ -1,0 +1,24 @@
+version = 1
+SPDX-PackageName = "iot-lab-site-manager"
+SPDX-PackageDownloadLocation = "https://github.com/iot-lab/iot-lab-site-manager"
+
+# Files without a comment header: configuration, documentation, empty
+# package markers, email templates. Python files carry their own SPDX
+# header, checked by "hatch run reuse:lint".
+[[annotations]]
+path = [
+    "**/__init__.py",
+    "tests/.env.test",
+    ".env.example",
+    ".gitignore",
+    "Dockerfile",
+    "docker-compose.yml",
+    "iot-lab-site-manager.service",
+    "NOTICE",
+    "README.md",
+    "REUSE.toml",
+    "pyproject.toml",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Inria"
+SPDX-License-Identifier = "AGPL-3.0-or-later"

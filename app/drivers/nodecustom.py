@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Inria
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 from app.drivers.a8 import _LINUX_SCRIPT_PATH, A8Driver
 
 _RPI3_DIST_ARCHIVE = "iotlab-image-rpi3-raspberrypi3.tar.gz"

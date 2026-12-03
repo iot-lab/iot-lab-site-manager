@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Inria
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 """Open Linux nodes without gateway (gw_type none, Jetson): driver,
 registry, Linux distribution, power cycle at the stop of an experiment,
 event log of the experiment, power client."""

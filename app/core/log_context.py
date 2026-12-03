@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Inria
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 """Context of the log lines: the request, experiment and node they belong to.
 
 Experiments and node commands run concurrently, and each fans out to worker

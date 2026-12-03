@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Inria
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 """Access log with the request duration and the authenticated login.
 
 Uvicorn's access log has neither: a slow OAR or site manager call and who

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Inria
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 """Open Linux images of the users: pull on the site host, image path of the
 nodes for the Linux distribution scripts, default image otherwise."""
 

@@ -237,3 +237,7 @@ hatch run uvicorn app.main:app --reload
 GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`), see
 [LICENSE](LICENSE) and [NOTICE](NOTICE). A modified version run as a network
 service must offer its source code to the users of the service.
+
+Each file carries its copyright and license, following the REUSE
+specification: an SPDX header in the Python files, `REUSE.toml` for the
+others. Check it with `hatch run reuse:lint`.

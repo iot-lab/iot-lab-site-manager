@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Inria
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 """Experiment data directory in the home of the users.
 
 The users own their home: any name in it can be a link of the user, to
