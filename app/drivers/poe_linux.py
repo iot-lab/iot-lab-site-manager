@@ -61,6 +61,9 @@ class NodeEventLog:
                 with os.fdopen(fd, "a") as log:
                     if os.fstat(fd).st_size == 0:
                         os.fchown(fd, -1, self._gid)
+                        # the mode of os.open is masked by the umask (022 in
+                        # the container): set it, writable by the group
+                        os.fchmod(fd, 0o660)
                     log.write(f"{stamp} {message}\n")
         except (OSError, ValueError) as exc:
             logger.error("Cannot write the node log %s: %s", self.path, exc)

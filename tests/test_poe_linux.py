@@ -364,11 +364,16 @@ def test_event_log_of_an_experiment(resolve, tmp_path):
     power = _power()
     driver = _driver(power, users_home=str(tmp_path))
     exp_site = ExperimentSite(owner="user1", nodes=[NODE], duration=10)
-    with patch("app.drivers.poe_linux.wait_node_up", side_effect=[True, False]):
-        assert driver.start_experiment(1, exp_site, {}).ret == 0
-        assert driver.power_off().ret == 0
-        assert driver.stop_experiment(1, exp_site).ret == 0
-        assert driver.boot_idle(1, "user1").ret == 1
+    # the umask of the container: the log stays writable by the group
+    old_umask = os.umask(0o022)
+    try:
+        with patch("app.drivers.poe_linux.wait_node_up", side_effect=[True, False]):
+            assert driver.start_experiment(1, exp_site, {}).ret == 0
+            assert driver.power_off().ret == 0
+            assert driver.stop_experiment(1, exp_site).ret == 0
+            assert driver.boot_idle(1, "user1").ret == 1
+    finally:
+        os.umask(old_umask)
     # Out of the experiment: not logged
     driver.power_on()
     assert _events(log) == [
