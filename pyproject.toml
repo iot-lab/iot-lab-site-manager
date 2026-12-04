@@ -16,6 +16,9 @@ dependencies = [
     "httpx>=0.28.0",
     "paramiko>=3.5.0",
     "python-multipart>=0.0.19",
+    # FastAPI 0.165.1 calls the get_logger of OpenTelemetry with the old
+    # signature: every request fails with 1.46. Remove once FastAPI supports it.
+    "opentelemetry-api<1.46",
 ]
 
 [tool.pytest.ini_options]
